@@ -11,6 +11,32 @@ import { registrarAuditoria, type PapelAuditoria } from "@/utils/auditoria";
 
 const ACAO_HABILITAR_LEGADO = "HABILITAR_ALUNO_LEGADO";
 
+// 07/12/2026: o professor sem linha em admin_roles (41 em produção) não enxerga NENHUM aluno
+// pela RLS de ead_alunos (que depende de unidade), mas a tela de edição já o libera pela
+// matrícula dele (ead_matriculas.professor_id) — por isso "Habilitar e vincular" dava "fora do
+// seu escopo". Agora vale a RLS OU ser o professor de uma matrícula do aluno. Escopo continua
+// o de antes para staff/secretaria (RLS); o professor só ganha os alunos que são dele.
+async function alunoNoEscopo(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  admin: any,
+  alunoId: string,
+  professorId: string | null
+): Promise<boolean> {
+  const { data: visivel } = await supabase.from("ead_alunos").select("id").eq("id", alunoId).maybeSingle();
+  if (visivel) return true;
+  if (!professorId) return false;
+  const { data: dele } = await admin
+    .from("ead_matriculas")
+    .select("id")
+    .eq("aluno_id", alunoId)
+    .eq("professor_id", professorId)
+    .limit(1)
+    .maybeSingle();
+  return !!dele;
+}
+
 export interface HabilitacaoLegadoInfo {
   quando: string;
   quem: string | null;
@@ -37,10 +63,9 @@ export async function buscarHabilitacaoLegadoAction(alunoId: string): Promise<Ha
     checkIsProfessor(supabase, user.id),
   ]);
   if (!staff && !secretario && !professor) return null;
-  const { data: visivel } = await supabase.from("ead_alunos").select("id").eq("id", alunoId).maybeSingle();
-  if (!visivel) return null;
-
   const admin = createAdminClient();
+  if (!(await alunoNoEscopo(supabase, admin, alunoId, professor?.id ?? null))) return null;
+
   const { data } = await admin
     .from("auditoria_acoes")
     .select("created_at, ator_nome, papel, detalhe")
@@ -114,11 +139,13 @@ export async function habilitarAlunoLegadoAction(
     return { ok: false, erro: "Acesso restrito a admin, secretaria e professores do CETADP." };
   }
 
-  // Escopo: se a RLS não deixa esta pessoa ler o aluno, ela não pode habilitá-lo.
-  const { data: visivel } = await supabase.from("ead_alunos").select("id").eq("id", alunoId).maybeSingle();
-  if (!visivel) return { ok: false, erro: "Aluno fora do seu escopo ou não encontrado." };
-
   const admin = createAdminClient();
+
+  // Escopo: se a RLS não deixa esta pessoa ler o aluno, ela não pode habilitá-lo — exceto o
+  // professor que é DONO de uma matrícula do aluno (mesma regra da tela de edição).
+  if (!(await alunoNoEscopo(supabase, admin, alunoId, professor?.id ?? null))) {
+    return { ok: false, erro: "Aluno fora do seu escopo ou não encontrado." };
+  }
 
   const { data: aluno } = await admin
     .from("ead_alunos")

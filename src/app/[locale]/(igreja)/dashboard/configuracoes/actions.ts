@@ -1640,11 +1640,25 @@ export async function inviteStaffAction(formData: FormData) {
     detalhe: { email, level, unit_id: level === 0 ? null : unitId, dominio: level === 0 ? "AMBOS" : dominioRaw, conta_existente: promovendoExistente },
   });
 
+  // 07/12/2026: conta que foi bloqueada (ex.: desativada como professor ANTES de virar
+  // secretário — caso Ademir) continua bloqueada depois de ganhar o acesso: a pessoa tem a
+  // senha certa e mesmo assim recebe "User is banned". Não desbloqueio sozinho (o bloqueio pode
+  // ter outro motivo), mas aviso na hora para o admin liberar de propósito.
+  let avisoBloqueio = "";
+  if (promovendoExistente) {
+    const { data: contaAuth } = await admin.auth.admin.getUserById(targetUserId);
+    const bloqueadoAte = contaAuth?.user?.banned_until;
+    if (bloqueadoAte && new Date(bloqueadoAte).getTime() > Date.now()) {
+      avisoBloqueio =
+        " ATENÇÃO: esta conta está BLOQUEADA no login (provavelmente por ter sido desativada como professor). O acesso foi gravado, mas ela só consegue entrar depois que o bloqueio for liberado.";
+    }
+  }
+
   revalidatePath("/dashboard/configuracoes/acessos/usuarios");
   return {
     success: true,
     message: promovendoExistente
-      ? `${email} já tinha conta — nível de acesso adicionado.`
+      ? `${email} já tinha conta — nível de acesso adicionado.${avisoBloqueio}`
       : `Convite enviado para ${email}.`,
   };
 }
