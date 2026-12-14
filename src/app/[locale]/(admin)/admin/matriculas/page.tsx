@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { GraduationCap, Plus, IdCard, Mail, QrCode, BarChart3, Search } from "lucide-react";
+import { GraduationCap, Plus, IdCard, Mail, QrCode, BarChart3, Search, ChevronRight } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
 import { checkIsStaff } from "@/utils/staff";
 import AcessoRestrito from "@/components/admin/AcessoRestrito";
@@ -121,7 +121,7 @@ export default async function MatriculasPage({ searchParams }: PageProps) {
   // do curso" nesse combo específico, pra não complicar a query.
   let matriculasQuery = supabase
     .from("ead_matriculas")
-    .select("*, ead_alunos(nome_completo, cpf, email, pdf_matricula_path)")
+    .select("*, ead_alunos(nome_completo, cpf, email, pdf_matricula_path, matricula, status)")
     .order("data_matricula", { ascending: false });
 
   const temFiltroPorAluno = !!(busca || setorId || igrejaId);
@@ -168,6 +168,73 @@ export default async function MatriculasPage({ searchParams }: PageProps) {
   }
 
   const { data: matriculas } = await matriculasQuery;
+
+  // 14/12/2026, pedido do Joaquim: separar "Matrículas novas" (sistema atual)
+  // de "Alunos do sistema antigo (legado)", recolhido embaixo. Legado = aluno
+  // com matrícula CETADP-LEG-* ainda não habilitado (status != ATIVO).
+  type AlunoInfoLista = {
+    nome_completo: string;
+    cpf: string | null;
+    email: string;
+    pdf_matricula_path: string | null;
+    matricula: string | null;
+    status: string | null;
+  };
+  const infoDoAluno = (m: NonNullable<typeof matriculas>[number]) => m.ead_alunos as unknown as AlunoInfoLista | null;
+  const ehLegado = (m: NonNullable<typeof matriculas>[number]) => {
+    const a = infoDoAluno(m);
+    return !!a?.matricula?.startsWith("CETADP-LEG-") && a?.status !== "ATIVO";
+  };
+  const matriculasNovas = (matriculas ?? []).filter((m) => !ehLegado(m));
+  const matriculasLegado = (matriculas ?? []).filter(ehLegado);
+
+  function renderCard(m: NonNullable<typeof matriculas>[number]) {
+    const alunoInfo = infoDoAluno(m);
+    return (
+      <Link
+        key={m.id}
+        href={`/admin/matriculas/${m.id}`}
+        className="bg-iw-surface border border-iw-border rounded-2xl p-5 shadow-sm flex flex-col gap-2 hover:border-iw-gold/40 transition-colors"
+      >
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <p className="font-bold text-iw-navy">{alunoInfo?.nome_completo ?? "—"}</p>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-iw-muted">
+              {alunoInfo?.email && (
+                <span className="inline-flex items-center gap-1">
+                  <Mail className="w-3 h-3" />
+                  {alunoInfo.email}
+                </span>
+              )}
+              {alunoInfo?.cpf && (
+                <span className="inline-flex items-center gap-1">
+                  <IdCard className="w-3 h-3" />
+                  {alunoInfo.cpf}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              className={`text-[11px] font-bold uppercase px-2.5 py-1 rounded-full border ${STATUS_STYLE[m.status] ?? STATUS_STYLE.EM_ANDAMENTO}`}
+            >
+              {m.status}
+            </span>
+            {alunoInfo?.pdf_matricula_path && <BotaoBaixarPdfMatricula alunoId={m.aluno_id} />}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-iw-muted">
+          <span><strong className="text-iw-navy">Curso:</strong> {m.curso_nome_snapshot}</span>
+          <span><strong className="text-iw-navy">Matrícula:</strong> {m.matricula}</span>
+          <span><strong className="text-iw-navy">Origem:</strong> {ORIGEM_LABEL[m.origem] ?? m.origem}</span>
+          {m.nota_final != null && (
+            <span><strong className="text-iw-navy">Nota final:</strong> {Number(m.nota_final).toFixed(1)}</span>
+          )}
+        </div>
+      </Link>
+    );
+  }
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -253,56 +320,36 @@ export default async function MatriculasPage({ searchParams }: PageProps) {
           <p className="text-iw-muted text-sm">Nenhuma matrícula registrada ainda.</p>
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
-          {matriculas.map((m) => {
-            const alunoInfo = m.ead_alunos as unknown as
-              | { nome_completo: string; cpf: string | null; email: string; pdf_matricula_path: string | null }
-              | null;
-            return (
-              <Link
-                key={m.id}
-                href={`/admin/matriculas/${m.id}`}
-                className="bg-iw-surface border border-iw-border rounded-2xl p-5 shadow-sm flex flex-col gap-2 hover:border-iw-gold/40 transition-colors"
-              >
-                <div className="flex items-start justify-between gap-4 flex-wrap">
-                  <div>
-                    <p className="font-bold text-iw-navy">{alunoInfo?.nome_completo ?? "—"}</p>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-iw-muted">
-                      {alunoInfo?.email && (
-                        <span className="inline-flex items-center gap-1">
-                          <Mail className="w-3 h-3" />
-                          {alunoInfo.email}
-                        </span>
-                      )}
-                      {alunoInfo?.cpf && (
-                        <span className="inline-flex items-center gap-1">
-                          <IdCard className="w-3 h-3" />
-                          {alunoInfo.cpf}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`text-[11px] font-bold uppercase px-2.5 py-1 rounded-full border ${STATUS_STYLE[m.status] ?? STATUS_STYLE.EM_ANDAMENTO}`}
-                    >
-                      {m.status}
-                    </span>
-                    {alunoInfo?.pdf_matricula_path && <BotaoBaixarPdfMatricula alunoId={m.aluno_id} />}
-                  </div>
-                </div>
+        <div className="space-y-6">
+          <section className="space-y-3">
+            <h2 className="text-lg font-black text-black">
+              Matrículas novas <span className="text-sm font-normal">— {matriculasNovas.length} (sistema atual)</span>
+            </h2>
+            {matriculasNovas.length === 0 ? (
+              <div className="bg-iw-surface border border-iw-border rounded-2xl p-6 text-center text-sm text-iw-muted">
+                Nenhuma matrícula nova neste filtro.
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">{matriculasNovas.map(renderCard)}</div>
+            )}
+          </section>
 
-                <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-iw-muted">
-                  <span><strong className="text-iw-navy">Curso:</strong> {m.curso_nome_snapshot}</span>
-                  <span><strong className="text-iw-navy">Matrícula:</strong> {m.matricula}</span>
-                  <span><strong className="text-iw-navy">Origem:</strong> {ORIGEM_LABEL[m.origem] ?? m.origem}</span>
-                  {m.nota_final != null && (
-                    <span><strong className="text-iw-navy">Nota final:</strong> {Number(m.nota_final).toFixed(1)}</span>
-                  )}
-                </div>
-              </Link>
-            );
-          })}
+          <details className="group bg-iw-surface border border-iw-border rounded-2xl overflow-hidden shadow-sm">
+            <summary className="flex items-center gap-2 px-5 py-3 cursor-pointer list-none text-black">
+              <ChevronRight className="w-4 h-4 transition-transform group-open:rotate-90" />
+              <span className="text-lg font-black">Alunos do sistema antigo (legado)</span>
+              <span className="text-sm font-normal">
+                — {matriculasLegado.length} ainda não habilitado{matriculasLegado.length === 1 ? "" : "s"} neste filtro.
+              </span>
+            </summary>
+            <div className="border-t border-iw-border p-4">
+              {matriculasLegado.length === 0 ? (
+                <p className="text-sm text-iw-muted">Nenhum aluno do sistema antigo neste filtro.</p>
+              ) : (
+                <div className="flex flex-col gap-3">{matriculasLegado.map(renderCard)}</div>
+              )}
+            </div>
+          </details>
         </div>
       )}
     </div>

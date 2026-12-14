@@ -66,6 +66,9 @@ export type LinhaAluno = {
   media: Media;
   parcelas: { pagas: number; total: number; lista: Parcela[] };
   convitePendente: boolean;
+  // 14/12/2026: aluno do sistema antigo (CETADP-LEG-*) ainda não habilitado.
+  // Vai para o bloco "Alunos do sistema antigo", recolhido, embaixo.
+  legado: boolean;
 };
 
 interface Props {
@@ -271,15 +274,22 @@ export default function ProfessorPainel({
   );
 
   const gruposPorTurma = useMemo(() => {
-    const map = new Map<string, { label: string; linhas: LinhaAluno[] }>();
+    const map = new Map<string, { chave: string; label: string; legado: boolean; linhas: LinhaAluno[] }>();
     for (const l of linhasFiltradas) {
-      const key = l.courseEditionId ?? "__sem_turma__";
+      const key = `${l.courseEditionId ?? "__sem_turma__"}|${l.legado ? "L" : "N"}`;
       const label = l.courseEditionId ? turmaLabelPorId.get(l.courseEditionId) ?? l.curso : "Sem turma vinculada";
-      if (!map.has(key)) map.set(key, { label, linhas: [] });
+      if (!map.has(key)) map.set(key, { chave: key, label, legado: l.legado, linhas: [] });
       map.get(key)!.linhas.push(l);
     }
-    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+    // Novos primeiro, legado depois; dentro de cada bloco, por nome da turma.
+    return Array.from(map.values()).sort(
+      (a, b) => Number(a.legado) - Number(b.legado) || a.label.localeCompare(b.label, "pt-BR")
+    );
   }, [linhasFiltradas, turmaLabelPorId]);
+
+  const totalNovos = linhasFiltradas.filter((l) => !l.legado).length;
+  const totalLegado = linhasFiltradas.length - totalNovos;
+  const [legadoAberto, setLegadoAberto] = useState(false);
 
   // 15/10/2026, pedido do Joaquim (tela congestionada): a lista abre só com
   // o NOME DE CADA TURMA em evidência; clicar na turma abre/fecha os alunos.
@@ -358,12 +368,37 @@ export default function ProfessorPainel({
               </tr>
             </thead>
             <tbody>
-              {gruposPorTurma.map((grupo) => {
-                const turmaAberta = temFiltroAtivo || turmasAbertas.has(grupo.label);
+              {gruposPorTurma.map((grupo, idx) => {
+                const turmaAberta = temFiltroAtivo || turmasAbertas.has(grupo.chave);
+                const grupoVisivel = !grupo.legado || legadoAberto || temFiltroAtivo;
+                const primeiroDoBloco = idx === 0 || gruposPorTurma[idx - 1].legado !== grupo.legado;
                 return (
-                <Fragment key={grupo.label}>
+                <Fragment key={grupo.chave}>
+                  {primeiroDoBloco && (
+                    <tr
+                      onClick={grupo.legado ? () => setLegadoAberto((v) => !v) : undefined}
+                      className={`bg-iw-navy/5 border-b border-iw-border ${grupo.legado ? "cursor-pointer hover:bg-iw-gold/10" : ""}`}
+                    >
+                      <td colSpan={5} className="px-4 py-3 text-[13pt] font-black text-black">
+                        <span className="inline-flex items-center gap-2">
+                          {grupo.legado &&
+                            (legadoAberto || temFiltroAtivo ? (
+                              <ChevronDown className="w-4 h-4 shrink-0" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4 shrink-0" />
+                            ))}
+                          {grupo.legado ? "Alunos do sistema antigo (legado)" : "Alunos novos"}
+                          <span className="font-semibold text-iw-muted text-[11pt]">
+                            — {grupo.legado ? totalLegado : totalNovos}
+                            {grupo.legado ? " ainda não habilitados. Clique para abrir." : " (sistema atual)"}
+                          </span>
+                        </span>
+                      </td>
+                    </tr>
+                  )}
+                  {grupoVisivel && (
                   <tr
-                    onClick={() => toggleTurma(grupo.label)}
+                    onClick={() => toggleTurma(grupo.chave)}
                     className="bg-iw-bg border-b border-iw-border cursor-pointer hover:bg-iw-gold/10 transition-colors"
                   >
                     <td colSpan={5} className="px-4 py-3.5 text-[12.5pt] font-black text-iw-navy uppercase tracking-wide">
@@ -376,7 +411,8 @@ export default function ProfessorPainel({
                       </span>
                     </td>
                   </tr>
-                  {turmaAberta && grupo.linhas.map((l) => {
+                  )}
+                  {grupoVisivel && turmaAberta && grupo.linhas.map((l) => {
                     const aberto = expandidos.has(l.matriculaId);
                     return (
                       <Fragment key={l.matriculaId}>
