@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { Search, User, ShieldCheck, Pencil, Check, X, Loader2, AlertTriangle, Link2, KeyRound, Copy } from "lucide-react";
+import { Search, User, ShieldCheck, Pencil, Check, X, Loader2, AlertTriangle, Link2, KeyRound, Copy, LogIn } from "lucide-react";
 import {
   atualizarPerfilUsuarioAction,
   atualizarVinculoUsuarioAction,
   definirSenhaProvisoriaUsuarioAction,
+  entrarComoUsuarioAction,
   gerarLinkAcessoUsuarioAction,
 } from "../../actions";
 
@@ -71,8 +72,23 @@ export default function UsersList({ users, currentUserId, souGlobalAdmin, units,
   // Senha provisória / link de acesso (26/11/2026): resultado mostrado uma vez,
   // na própria linha do usuário, para o admin copiar e enviar à pessoa.
   const [credencial, setCredencial] = useState<
-    { userId: string; tipo: "senha" | "link"; valor?: string; erro?: string; copiado?: boolean } | null
+    { userId: string; tipo: "senha" | "link" | "entrar"; valor?: string; erro?: string; copiado?: boolean } | null
   >(null);
+
+  // "Entrar como": gera o link de entrada (sessão real da pessoa, sem mexer na senha).
+  // Não abre sozinho: o admin copia e cola numa JANELA ANÔNIMA, senão a sessão dele
+  // neste navegador seria trocada pela da pessoa.
+  const handleEntrarComo = (u: Profile) => {
+    setCredencial(null);
+    startTransition(async () => {
+      const res = await entrarComoUsuarioAction(u.id);
+      setCredencial(
+        res.success
+          ? { userId: u.id, tipo: "entrar", valor: res.url }
+          : { userId: u.id, tipo: "entrar", erro: res.message ?? "Erro ao gerar o link de entrada." }
+      );
+    });
+  };
 
   const handleSenhaProvisoria = (u: Profile) => {
     const ok = window.confirm(
@@ -425,6 +441,16 @@ export default function UsersList({ users, currentUserId, souGlobalAdmin, units,
                         <Copy className="w-3.5 h-3.5" />
                         Link
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEntrarComo(u)}
+                        disabled={isPending}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-iw-navy transition-colors px-3 py-1.5 rounded-lg hover:bg-iw-blue/8 disabled:opacity-50"
+                        title="Gerar link para ver o sistema como esta pessoa (abra em janela anônima)"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        Entrar como
+                      </button>
                     </div>
                   ) : (
                     <span className="text-xs text-iw-muted/50 text-right">
@@ -440,7 +466,9 @@ export default function UsersList({ users, currentUserId, souGlobalAdmin, units,
                           <p className="font-semibold">
                             {credencial.tipo === "senha"
                               ? "Senha provisória (aparece só agora — copie e envie à pessoa; no primeiro acesso ela cria a senha definitiva):"
-                              : "Link para criar a senha (uso único, vale por tempo limitado — copie e envie à pessoa):"}
+                              : credencial.tipo === "entrar"
+                                ? "Link de entrada como esta pessoa (uso único, não muda a senha dela). Copie e cole numa JANELA ANÔNIMA (Ctrl+Shift+N); se abrir neste navegador, sua sessão de admin será trocada pela dela. Fica registrado na auditoria:"
+                                : "Link para criar a senha (uso único, vale por tempo limitado — copie e envie à pessoa):"}
                           </p>
                           <p className="font-mono text-sm break-all select-all bg-white border border-iw-border rounded-lg px-3 py-2">
                             {credencial.valor}
