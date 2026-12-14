@@ -344,6 +344,16 @@ export async function professorCriarMatriculaAction(formData: FormData) {
   const { data: matriculaNumero } = await admin.rpc("get_next_matricula_ead");
   const numero = matriculaNumero ?? `TESTE-${Date.now()}`;
 
+  // 14/12/2026: o aluno novo nascia SEM unit_id, então nenhum secretário por
+  // escopo de unidade o enxergava (só o professor dono da matrícula). A unidade
+  // do aluno é a da igreja de origem (churches.unit_id), igual à ficha rápida.
+  const { data: igrejaDoAluno } = await admin
+    .from("churches")
+    .select("unit_id")
+    .eq("id", church_id ?? "")
+    .maybeSingle();
+  const alunoUnitId = igrejaDoAluno?.unit_id ?? null;
+
   let aluno = alunoExistente;
   if (!aluno) {
     const { data: novoAluno, error: erroAluno } = await admin
@@ -381,6 +391,7 @@ export async function professorCriarMatriculaAction(formData: FormData) {
         foto_url,
         sector_id,
         church_id,
+        unit_id: alunoUnitId,
       })
       .select("id, user_id")
       .single();
