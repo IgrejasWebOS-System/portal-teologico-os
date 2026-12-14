@@ -7,7 +7,7 @@ import { calcularMediaCertificado } from "@/utils/avaliacoes/mediaCertificado";
 import { ehMatriculaLegado } from "@/utils/agrupar";
 import { professorBaixarParcelaAction, professorReenviarLinkAlunoAction } from "../actions";
 import { type TurmaVinculo } from "../TurmasDoProfessor";
-import ProfessorPainel from "../ProfessorPainel";
+import ProfessorPainel, { type LinhaAluno } from "../ProfessorPainel";
 import LinkSenhaAlunoCard from "../LinkSenhaAlunoCard";
 
 export const metadata = { title: "Meus Alunos — Área do Professor" };
@@ -165,8 +165,84 @@ export default async function AlunosDoProfessorPage({
       // Legado = matrícula do curso vinda do sistema antigo (CETADP-LEG-*).
       // A matrícula nova de um aluno habilitado fica em "Alunos novos".
       legado: ehMatriculaLegado(m.matricula),
+      nucleo: "",
+      detalhado: true,
     };
   });
+
+  // 14/12/2026: legado do NÚCLEO do professor. O legado não pertence a
+  // professor (as matrículas CETADP-LEG-* não têm professor_id); ele pertence à
+  // igreja/unidade. Aqui entram as matrículas legado das turmas cujo núcleo é a
+  // unidade do professor. Linha enxuta: sem progresso/parcelas, só consulta.
+  const idsProprios = new Set(listaMatriculas.map((m) => m.id));
+  const linhasLegado: LinhaAluno[] = [];
+  const opcoesTurmaLegado: { id: string; label: string }[] = [];
+  if (professor.unit_id) {
+    const { data: edicoesNucleo } = await admin
+      .from("course_editions")
+      .select("id, nome, classe")
+      .eq("unit_id", professor.unit_id);
+    const edIds = (edicoesNucleo ?? []).map((e) => e.id);
+    if (edIds.length > 0) {
+      const { data: matsLegado } = await admin
+        .from("ead_matriculas")
+        .select("id, aluno_id, course_edition_id, curso_nome_snapshot, matricula, status, data_matricula")
+        .like("matricula", "CETADP-LEG-%")
+        .in("course_edition_id", edIds)
+        .range(0, 4999);
+      const doNucleo = (matsLegado ?? []).filter((m) => !idsProprios.has(m.id));
+      const alunoIdsLegado = Array.from(new Set(doNucleo.map((m) => m.aluno_id)));
+      const alunosLegado: { id: string; nome_completo: string; cpf: string | null; email: string | null }[] = [];
+      for (let i = 0; i < alunoIdsLegado.length; i += 200) {
+        const { data: lote } = await admin
+          .from("ead_alunos")
+          .select("id, nome_completo, cpf, email")
+          .in("id", alunoIdsLegado.slice(i, i + 200));
+        alunosLegado.push(...(lote ?? []));
+      }
+      const alunoLegadoPorId = new Map(alunosLegado.map((a) => [a.id, a]));
+      for (const m of doNucleo) {
+        const a = alunoLegadoPorId.get(m.aluno_id);
+        linhasLegado.push({
+          matriculaId: m.id,
+          courseEditionId: m.course_edition_id,
+          alunoId: m.aluno_id,
+          nome: a?.nome_completo ?? "—",
+          cpf: a?.cpf ?? null,
+          email: a?.email ?? null,
+          curso: m.curso_nome_snapshot,
+          numeroMatricula: m.matricula,
+          status: m.status,
+          dataMatricula: m.data_matricula,
+          progresso: 0,
+          testesFinalizados: 0,
+          media: { media: null, aprovado: null, quantidade: 0 },
+          parcelas: { pagas: 0, total: 0, lista: [] },
+          convitePendente: false,
+          legado: true,
+          nucleo: "",
+          detalhado: false,
+        });
+      }
+      // Rótulo da turma legado: "Curso — turma (Classe X)", igual ao das turmas do professor.
+      const edicaoPorId = new Map((edicoesNucleo ?? []).map((e) => [e.id, e]));
+      const jaListada = new Set<string>();
+      for (const m of doNucleo) {
+        if (!m.course_edition_id || jaListada.has(m.course_edition_id)) continue;
+        jaListada.add(m.course_edition_id);
+        const e = edicaoPorId.get(m.course_edition_id);
+        opcoesTurmaLegado.push({
+          id: m.course_edition_id,
+          label: `${m.curso_nome_snapshot ?? "Curso"} — ${e?.nome ?? "Turma"}${e?.classe ? ` (Classe ${e.classe})` : ""}`,
+        });
+      }
+    }
+  }
+  const linhasTodas = [...linhas, ...linhasLegado];
+  const turmasOpcoesTodas = [
+    ...turmasFiltroOptions,
+    ...opcoesTurmaLegado.filter((o) => !turmasFiltroOptions.some((t) => t.id === o.id)),
+  ];
 
   return (
     <div>
@@ -196,8 +272,8 @@ export default async function AlunosDoProfessorPage({
       )}
 
       <ProfessorPainel
-        turmasFiltroOptions={turmasFiltroOptions}
-        linhas={linhas}
+        turmasFiltroOptions={turmasOpcoesTodas}
+        linhas={linhasTodas}
         baixarParcelaAction={professorBaixarParcelaAction}
         reenviarLinkAction={professorReenviarLinkAlunoAction}
       />
