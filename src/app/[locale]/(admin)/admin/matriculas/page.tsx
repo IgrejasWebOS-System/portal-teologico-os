@@ -371,7 +371,7 @@ export default async function MatriculasPage({ searchParams }: PageProps) {
             nivel={1}
             titulo="Matrículas novas"
             contagem={`${rotuloMat(matriculasNovas.length)} (sistema atual)`}
-            aberto
+            aberto={!!busca && matriculasNovas.length > 0}
           >
             {matriculasNovas.length === 0 ? (
               <p className="text-sm text-iw-muted">Nenhuma matrícula nova neste filtro.</p>

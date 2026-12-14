@@ -300,7 +300,6 @@ export default async function AlunosSecretariaPage({
             nivel={1}
             titulo="Alunos novos"
             contagem={`${rotuloAlunos(contarAlunos(novas))} (sistema atual)`}
-            aberto
           >
             {novas.length === 0 ? (
               <p className="text-sm text-black">Nenhum aluno novo nos seus núcleos ainda.</p>
