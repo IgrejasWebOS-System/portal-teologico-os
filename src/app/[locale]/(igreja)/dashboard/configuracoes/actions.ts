@@ -1843,3 +1843,70 @@ export async function gerarLinkAcessoUsuarioAction(
   const url = `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=/definir-senha&token_hash=${encodeURIComponent(tokenHash)}&type=recovery`;
   return { success: true, url };
 }
+
+// ── "Entrar como" (09/12/2026, pedido do Joaquim) ───────────────────────────
+// Só o GLOBAL_ADMIN, nunca na própria conta. Gera um link de entrada (magic link)
+// com a SESSÃO REAL da pessoa — mesmo mecanismo de acessarPortalProfessorAction —,
+// sem mexer na senha dela, e abre direto na área certa: secretaria (nível 1-3),
+// admin (nível 0), professor ativo ou portal do aluno. Entrar substitui a sessão do
+// navegador: o admin deve abrir o link numa janela anônima. Fica registrado na auditoria.
+export async function entrarComoUsuarioAction(
+  userId: string
+): Promise<{ success: boolean; url?: string; destino?: string; message?: string }> {
+  if (!userId) return { success: false, message: "Usuário inválido." };
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { success: false, message: "Não autenticado." };
+  if (userId === user.id) return { success: false, message: "Você já está logado nesta conta." };
+  const { data: meuPerfil } = await supabase
+    .from("profiles")
+    .select("system_role")
+    .eq("id", user.id)
+    .single();
+  if (meuPerfil?.system_role !== "GLOBAL_ADMIN") {
+    return { success: false, message: "Apenas GLOBAL_ADMIN pode entrar como outro usuário." };
+  }
+
+  const admin = createAdminClient();
+  const { data: alvo } = await admin.from("profiles").select("email, full_name").eq("id", userId).maybeSingle();
+  if (!alvo?.email) return { success: false, message: "Este usuário não tem e-mail de login cadastrado." };
+
+  // Conta bloqueada não entra nem por link: avisa em vez de gerar um link que falharia.
+  const { data: contaAuth } = await admin.auth.admin.getUserById(userId);
+  const bloqueadoAte = contaAuth?.user?.banned_until;
+  if (bloqueadoAte && new Date(bloqueadoAte).getTime() > Date.now()) {
+    return { success: false, message: "Esta conta está BLOQUEADA no login. Libere o bloqueio antes de entrar como ela." };
+  }
+
+  // Destino por papel: o mais "alto" primeiro.
+  const [{ data: papeis }, { data: prof }] = await Promise.all([
+    admin.from("admin_roles").select("level").eq("user_id", userId),
+    admin.from("professores").select("id").eq("user_id", userId).eq("ativo", true).limit(1).maybeSingle(),
+  ]);
+  const niveis = ((papeis ?? []) as { level: number }[]).map((p) => p.level);
+  let destino = "/portal";
+  if (niveis.includes(0)) destino = "/admin";
+  else if (niveis.some((n) => n >= 1 && n <= 3)) destino = "/secretaria";
+  else if (prof) destino = "/professor";
+
+  const { data, error } = await admin.auth.admin.generateLink({
+    type: "magiclink",
+    email: alvo.email,
+    options: { redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=${destino}` },
+  });
+  if (error || !data?.properties?.action_link) {
+    console.error("[configuracoes/actions] entrarComoUsuarioAction", error?.message);
+    return { success: false, message: "Não foi possível gerar o link de entrada." };
+  }
+
+  await registrarAuditoria(admin, {
+    ator: { userId: user.id },
+    papel: "ADMIN_GLOBAL",
+    acao: "ENTRAR_COMO_USUARIO",
+    entidade: "profiles",
+    entidadeId: userId,
+    detalhe: { email: alvo.email, destino },
+  });
+
+  return { success: true, url: data.properties.action_link, destino };
+}
