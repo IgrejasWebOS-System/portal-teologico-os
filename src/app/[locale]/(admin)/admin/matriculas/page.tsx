@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { GraduationCap, Plus, IdCard, Mail, QrCode, BarChart3, Search, ChevronRight } from "lucide-react";
+import { GraduationCap, Plus, IdCard, Mail, QrCode, BarChart3, Search } from "lucide-react";
+import Recolhivel from "@/components/ui/Recolhivel";
+import { agrupar, ehMatriculaLegado, LIMITE_ABRIR } from "@/utils/agrupar";
 import { createClient } from "@/utils/supabase/server";
 import { checkIsStaff } from "@/utils/staff";
 import AcessoRestrito from "@/components/admin/AcessoRestrito";
@@ -121,8 +123,9 @@ export default async function MatriculasPage({ searchParams }: PageProps) {
   // do curso" nesse combo específico, pra não complicar a query.
   let matriculasQuery = supabase
     .from("ead_matriculas")
-    .select("*, ead_alunos(nome_completo, cpf, email, pdf_matricula_path, matricula, status)")
-    .order("data_matricula", { ascending: false });
+    .select("*, ead_alunos(nome_completo, cpf, email, pdf_matricula_path, matricula, status, sector_id, church_id)")
+    .order("data_matricula", { ascending: false })
+    .order("id");
 
   const temFiltroPorAluno = !!(busca || setorId || igrejaId);
   if (temFiltroPorAluno) {
@@ -167,11 +170,21 @@ export default async function MatriculasPage({ searchParams }: PageProps) {
     matriculasQuery = matriculasQuery.gte("data_matricula", hoje).lt("data_matricula", somarUmDia(hoje));
   }
 
-  const { data: matriculas } = await matriculasQuery;
+  // O PostgREST devolve no máximo 1000 linhas por consulta; com "todas as
+  // datas" há mais que isso, então busca em lotes (até 20 mil).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type MatriculaRow = any;
+  const matriculas: MatriculaRow[] = [];
+  for (let de = 0; de < 20000; de += 1000) {
+    const { data: lote } = await matriculasQuery.range(de, de + 999);
+    matriculas.push(...(lote ?? []));
+    if (!lote || lote.length < 1000) break;
+  }
 
-  // 14/12/2026, pedido do Joaquim: separar "Matrículas novas" (sistema atual)
-  // de "Alunos do sistema antigo (legado)", recolhido embaixo. Legado = aluno
-  // com matrícula CETADP-LEG-* ainda não habilitado (status != ATIVO).
+  // 14/12/2026, pedido do Joaquim: padrão único de telas com muito volume —
+  // tudo RECOLHIDO. Hierarquia: Matrículas novas / Alunos do sistema antigo
+  // (legado) > Setor > Núcleo (igreja) > matrículas. Legado = matrícula do
+  // curso CETADP-LEG-* (a matrícula nova de um aluno habilitado fica em novas).
   type AlunoInfoLista = {
     nome_completo: string;
     cpf: string | null;
@@ -179,61 +192,94 @@ export default async function MatriculasPage({ searchParams }: PageProps) {
     pdf_matricula_path: string | null;
     matricula: string | null;
     status: string | null;
+    sector_id: string | null;
+    church_id: string | null;
   };
-  const infoDoAluno = (m: NonNullable<typeof matriculas>[number]) => m.ead_alunos as unknown as AlunoInfoLista | null;
-  const ehLegado = (m: NonNullable<typeof matriculas>[number]) => {
-    const a = infoDoAluno(m);
-    return !!a?.matricula?.startsWith("CETADP-LEG-") && a?.status !== "ATIVO";
-  };
-  const matriculasNovas = (matriculas ?? []).filter((m) => !ehLegado(m));
-  const matriculasLegado = (matriculas ?? []).filter(ehLegado);
+  const infoDoAluno = (m: MatriculaRow) => m.ead_alunos as unknown as AlunoInfoLista | null;
+  const ehLegado = (m: MatriculaRow) => ehMatriculaLegado(m.matricula);
+  const matriculasNovas = matriculas.filter((m) => !ehLegado(m));
+  const matriculasLegado = matriculas.filter(ehLegado);
 
-  function renderCard(m: NonNullable<typeof matriculas>[number]) {
+  const { data: igrejasTodas } = await supabase.from("churches").select("id, name, sector_id");
+  const setorNomePorId = new Map((setoresRaw ?? []).map((s) => [s.id, s.name as string]));
+  const igrejaPorId = new Map((igrejasTodas ?? []).map((c) => [c.id, c]));
+  const setorDe = (m: MatriculaRow): string => {
+    const a = infoDoAluno(m);
+    const igreja = a?.church_id ? igrejaPorId.get(a.church_id) : null;
+    const setorId = a?.sector_id ?? igreja?.sector_id ?? null;
+    return setorId ? setorNomePorId.get(setorId) ?? "Sem setor" : "Sem setor";
+  };
+  const nucleoDe = (m: MatriculaRow): string => {
+    const a = infoDoAluno(m);
+    return (a?.church_id ? igrejaPorId.get(a.church_id)?.name : null) ?? "Sem núcleo";
+  };
+  const rotuloMat = (n: number) => `${n} matrícula${n === 1 ? "" : "s"}`;
+
+  // Linha compacta (em vez do card grande): com milhares de matrículas, o card
+  // deixava a tela impossível de navegar.
+  function renderLinha(m: MatriculaRow) {
     const alunoInfo = infoDoAluno(m);
     return (
       <Link
         key={m.id}
         href={`/admin/matriculas/${m.id}`}
-        className="bg-iw-surface border border-iw-border rounded-2xl p-5 shadow-sm flex flex-col gap-2 hover:border-iw-gold/40 transition-colors"
+        className="flex items-start justify-between gap-3 flex-wrap px-4 py-2.5 border-b border-iw-border/50 last:border-0 hover:bg-iw-gold/5 transition-colors"
       >
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <p className="font-bold text-iw-navy">{alunoInfo?.nome_completo ?? "—"}</p>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-iw-muted">
-              {alunoInfo?.email && (
-                <span className="inline-flex items-center gap-1">
-                  <Mail className="w-3 h-3" />
-                  {alunoInfo.email}
-                </span>
-              )}
-              {alunoInfo?.cpf && (
-                <span className="inline-flex items-center gap-1">
-                  <IdCard className="w-3 h-3" />
-                  {alunoInfo.cpf}
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span
-              className={`text-[11px] font-bold uppercase px-2.5 py-1 rounded-full border ${STATUS_STYLE[m.status] ?? STATUS_STYLE.EM_ANDAMENTO}`}
-            >
-              {m.status}
+        <div className="min-w-0">
+          <p className="font-bold text-sm text-iw-navy">{alunoInfo?.nome_completo ?? "—"}</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 mt-0.5 text-xs text-iw-muted">
+            <span>
+              <strong className="text-iw-navy">Curso:</strong> {m.curso_nome_snapshot}
             </span>
-            {alunoInfo?.pdf_matricula_path && <BotaoBaixarPdfMatricula alunoId={m.aluno_id} />}
+            <span>
+              <strong className="text-iw-navy">Matrícula:</strong> {m.matricula}
+            </span>
+            <span>
+              <strong className="text-iw-navy">Origem:</strong> {ORIGEM_LABEL[m.origem] ?? m.origem}
+            </span>
+            {m.nota_final != null && (
+              <span>
+                <strong className="text-iw-navy">Nota final:</strong> {Number(m.nota_final).toFixed(1)}
+              </span>
+            )}
+            {alunoInfo?.email && (
+              <span className="inline-flex items-center gap-1">
+                <Mail className="w-3 h-3" />
+                {alunoInfo.email}
+              </span>
+            )}
+            {alunoInfo?.cpf && (
+              <span className="inline-flex items-center gap-1">
+                <IdCard className="w-3 h-3" />
+                {alunoInfo.cpf}
+              </span>
+            )}
           </div>
         </div>
-
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-iw-muted">
-          <span><strong className="text-iw-navy">Curso:</strong> {m.curso_nome_snapshot}</span>
-          <span><strong className="text-iw-navy">Matrícula:</strong> {m.matricula}</span>
-          <span><strong className="text-iw-navy">Origem:</strong> {ORIGEM_LABEL[m.origem] ?? m.origem}</span>
-          {m.nota_final != null && (
-            <span><strong className="text-iw-navy">Nota final:</strong> {Number(m.nota_final).toFixed(1)}</span>
-          )}
+        <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`text-[11px] font-bold uppercase px-2.5 py-1 rounded-full border ${STATUS_STYLE[m.status] ?? STATUS_STYLE.EM_ANDAMENTO}`}
+          >
+            {m.status}
+          </span>
+          {alunoInfo?.pdf_matricula_path && <BotaoBaixarPdfMatricula alunoId={m.aluno_id} />}
         </div>
       </Link>
     );
+  }
+
+  // Setor > Núcleo > linhas. Poucos itens abrem sozinhos; muitos ficam fechados.
+  function renderGrupos(ms: MatriculaRow[]) {
+    const abrir = ms.length <= LIMITE_ABRIR;
+    return agrupar(ms, setorDe).map(([setor, doSetor]) => (
+      <Recolhivel key={setor} nivel={2} titulo={setor} contagem={rotuloMat(doSetor.length)} aberto={abrir}>
+        {agrupar(doSetor, nucleoDe).map(([nucleo, doNucleo]) => (
+          <Recolhivel key={nucleo} nivel={3} titulo={nucleo} contagem={rotuloMat(doNucleo.length)} aberto={abrir}>
+            <div className="-m-3">{doNucleo.map(renderLinha)}</div>
+          </Recolhivel>
+        ))}
+      </Recolhivel>
+    ));
   }
 
   return (
@@ -320,36 +366,32 @@ export default async function MatriculasPage({ searchParams }: PageProps) {
           <p className="text-iw-muted text-sm">Nenhuma matrícula registrada ainda.</p>
         </div>
       ) : (
-        <div className="space-y-6">
-          <section className="space-y-3">
-            <h2 className="text-lg font-black text-black">
-              Matrículas novas <span className="text-sm font-normal">— {matriculasNovas.length} (sistema atual)</span>
-            </h2>
+        <div className="space-y-4">
+          <Recolhivel
+            nivel={1}
+            titulo="Matrículas novas"
+            contagem={`${rotuloMat(matriculasNovas.length)} (sistema atual)`}
+            aberto={!!busca && matriculasNovas.length > 0}
+          >
             {matriculasNovas.length === 0 ? (
-              <div className="bg-iw-surface border border-iw-border rounded-2xl p-6 text-center text-sm text-iw-muted">
-                Nenhuma matrícula nova neste filtro.
-              </div>
+              <p className="text-sm text-iw-muted">Nenhuma matrícula nova neste filtro.</p>
             ) : (
-              <div className="flex flex-col gap-3">{matriculasNovas.map(renderCard)}</div>
+              renderGrupos(matriculasNovas)
             )}
-          </section>
+          </Recolhivel>
 
-          <details className="group bg-iw-surface border border-iw-border rounded-2xl overflow-hidden shadow-sm">
-            <summary className="flex items-center gap-2 px-5 py-3 cursor-pointer list-none text-black">
-              <ChevronRight className="w-4 h-4 transition-transform group-open:rotate-90" />
-              <span className="text-lg font-black">Alunos do sistema antigo (legado)</span>
-              <span className="text-sm font-normal">
-                — {matriculasLegado.length} ainda não habilitado{matriculasLegado.length === 1 ? "" : "s"} neste filtro.
-              </span>
-            </summary>
-            <div className="border-t border-iw-border p-4">
-              {matriculasLegado.length === 0 ? (
-                <p className="text-sm text-iw-muted">Nenhum aluno do sistema antigo neste filtro.</p>
-              ) : (
-                <div className="flex flex-col gap-3">{matriculasLegado.map(renderCard)}</div>
-              )}
-            </div>
-          </details>
+          <Recolhivel
+            nivel={1}
+            titulo="Alunos do sistema antigo (legado)"
+            contagem={`${rotuloMat(matriculasLegado.length)} neste filtro`}
+            aberto={!!busca && matriculasLegado.length > 0 && matriculasLegado.length <= LIMITE_ABRIR}
+          >
+            {matriculasLegado.length === 0 ? (
+              <p className="text-sm text-iw-muted">Nenhum aluno do sistema antigo neste filtro.</p>
+            ) : (
+              renderGrupos(matriculasLegado)
+            )}
+          </Recolhivel>
         </div>
       )}
     </div>

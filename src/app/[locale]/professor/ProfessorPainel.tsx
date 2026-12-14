@@ -659,6 +659,16 @@ export default function ProfessorPainel({
                 </Fragment>
                 );
               })}
+              {totalLegado === 0 && (
+                <tr className="bg-iw-navy/5 border-b border-iw-border">
+                  <td colSpan={5} className="px-4 py-3 text-[13pt] font-black text-black">
+                    Alunos do sistema antigo (legado){" "}
+                    <span className="font-semibold text-iw-muted text-[11pt]">
+                      — nenhum aluno do sistema antigo vinculado a você.
+                    </span>
+                  </td>
+                </tr>
+              )}
               <tr className="bg-iw-navy/5 border-t-2 border-iw-navy">
                 <td colSpan={5} className="px-4 py-3 text-[11pt] font-black text-iw-navy uppercase tracking-wide">
                   Total geral — {linhasFiltradas.length} aluno{linhasFiltradas.length === 1 ? "" : "s"}
