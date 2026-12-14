@@ -4,6 +4,7 @@ import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { checkIsProfessor } from "@/utils/professor";
 import { calcularMediaCertificado } from "@/utils/avaliacoes/mediaCertificado";
+import { ehMatriculaLegado } from "@/utils/agrupar";
 import { professorBaixarParcelaAction, professorReenviarLinkAlunoAction } from "../actions";
 import { type TurmaVinculo } from "../TurmasDoProfessor";
 import ProfessorPainel from "../ProfessorPainel";
@@ -161,8 +162,9 @@ export default async function AlunosDoProfessorPage({
       media,
       parcelas,
       convitePendente: aluno?.convite_status === "FALHOU",
-      // Legado = ficha do sistema antigo (CETADP-LEG-*) ainda não habilitada.
-      legado: !!aluno?.matricula?.startsWith("CETADP-LEG-") && aluno?.status !== "ATIVO",
+      // Legado = matrícula do curso vinda do sistema antigo (CETADP-LEG-*).
+      // A matrícula nova de um aluno habilitado fica em "Alunos novos".
+      legado: ehMatriculaLegado(m.matricula),
     };
   });
 
