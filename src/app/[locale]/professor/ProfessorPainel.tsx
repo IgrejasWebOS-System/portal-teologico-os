@@ -69,13 +69,25 @@ export type LinhaAluno = {
   // 14/12/2026: aluno do sistema antigo (CETADP-LEG-*) ainda não habilitado.
   // Vai para o bloco "Alunos do sistema antigo", recolhido, embaixo.
   legado: boolean;
+  // 14/12/2026: núcleo (igreja do aluno) — usado como nível extra na secretaria.
+  nucleo: string;
+  // false = linha enxuta (sem detalhe expansível): alunos do legado, que não
+  // carregam progresso/parcelas na lista (milhares de registros).
+  detalhado: boolean;
 };
 
 interface Props {
   turmasFiltroOptions: { id: string; label: string }[];
   linhas: LinhaAluno[];
-  baixarParcelaAction: (formData: FormData) => Promise<void> | void;
+  // Só o professor dá baixa na lista (a secretaria dá baixa pelo Financeiro).
+  baixarParcelaAction?: (formData: FormData) => Promise<void> | void;
   reenviarLinkAction: (formData: FormData) => Promise<void> | void;
+  // 14/12/2026, pedido do Joaquim: professor e secretaria têm que ser a MESMA
+  // tela. Este componente é o padrão único; "modo" só troca os links, o nível
+  // de núcleo (secretaria) e a baixa de parcela (só o professor, como hoje).
+  modo?: "professor" | "secretaria";
+  // string = título da página; null = a página que usa o componente já tem o seu.
+  titulo?: string | null;
 }
 
 function fmtMoeda(centavos: number) {
@@ -208,8 +220,17 @@ function BuscaEFiltro({
 }
 
 export default function ProfessorPainel({
-  turmasFiltroOptions, linhas, baixarParcelaAction, reenviarLinkAction,
+  turmasFiltroOptions, linhas, baixarParcelaAction, reenviarLinkAction, modo = "professor", titulo,
 }: Props) {
+  const secretaria = modo === "secretaria";
+  const podeBaixar = !secretaria;
+  const voltar = "voltarPara=/secretaria/alunos&voltarLabel=Alunos";
+  const hrefFinanceiro = (l: LinhaAluno) =>
+    secretaria ? `/admin/matriculas/${l.matriculaId}/financeiro?${voltar}` : `/professor/alunos/financeiro/${l.matriculaId}`;
+  const hrefArea = (l: LinhaAluno) =>
+    secretaria ? `/secretaria/alunos/${l.alunoId}` : `/professor/alunos/area/${l.matriculaId}`;
+  const hrefEditar = (l: LinhaAluno) =>
+    secretaria ? `/admin/matriculas/${l.matriculaId}?${voltar}` : `/professor/alunos/editar/${l.matriculaId}`;
   const [tipoBusca, setTipoBusca] = useState<TipoBusca>("nome");
   const [busca, setBusca] = useState("");
   const [turmaFiltro, setTurmaFiltro] = useState("");
@@ -274,22 +295,38 @@ export default function ProfessorPainel({
   );
 
   const gruposPorTurma = useMemo(() => {
-    const map = new Map<string, { chave: string; label: string; legado: boolean; linhas: LinhaAluno[] }>();
+    const map = new Map<string, { chave: string; label: string; legado: boolean; nucleo: string; linhas: LinhaAluno[] }>();
     for (const l of linhasFiltradas) {
-      const key = `${l.courseEditionId ?? "__sem_turma__"}|${l.legado ? "L" : "N"}`;
-      const label = l.courseEditionId ? turmaLabelPorId.get(l.courseEditionId) ?? l.curso : "Sem turma vinculada";
-      if (!map.has(key)) map.set(key, { chave: key, label, legado: l.legado, linhas: [] });
+      const nucleo = secretaria ? l.nucleo : "";
+      const key = `${l.courseEditionId ?? "__sem_turma__"}|${l.curso}|${l.legado ? "L" : "N"}|${nucleo}`;
+      // Turma de curso diferente (Básico/Médio) nunca se mistura: o rótulo leva o curso.
+      const label = l.courseEditionId
+        ? turmaLabelPorId.get(l.courseEditionId) ?? `${l.curso}`
+        : `${l.curso} — sem turma vinculada`;
+      if (!map.has(key)) map.set(key, { chave: key, label, legado: l.legado, nucleo, linhas: [] });
       map.get(key)!.linhas.push(l);
     }
-    // Novos primeiro, legado depois; dentro de cada bloco, por nome da turma.
+    // Novos primeiro, legado depois; dentro de cada bloco, núcleo e depois turma.
     return Array.from(map.values()).sort(
-      (a, b) => Number(a.legado) - Number(b.legado) || a.label.localeCompare(b.label, "pt-BR")
+      (a, b) =>
+        Number(a.legado) - Number(b.legado) ||
+        a.nucleo.localeCompare(b.nucleo, "pt-BR") ||
+        a.label.localeCompare(b.label, "pt-BR")
     );
-  }, [linhasFiltradas, turmaLabelPorId]);
+  }, [linhasFiltradas, turmaLabelPorId, secretaria]);
 
   const totalNovos = linhasFiltradas.filter((l) => !l.legado).length;
   const totalLegado = linhasFiltradas.length - totalNovos;
   const [legadoAberto, setLegadoAberto] = useState(false);
+  const [nucleosAbertos, setNucleosAbertos] = useState<Set<string>>(new Set());
+  function toggleNucleo(chave: string) {
+    setNucleosAbertos((prev) => {
+      const next = new Set(prev);
+      if (next.has(chave)) next.delete(chave);
+      else next.add(chave);
+      return next;
+    });
+  }
 
   // 15/10/2026, pedido do Joaquim (tela congestionada): a lista abre só com
   // o NOME DE CADA TURMA em evidência; clicar na turma abre/fecha os alunos.
@@ -319,11 +356,15 @@ export default function ProfessorPainel({
     <>
       <div className="mb-4 flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-black text-iw-navy">Meus alunos</h1>
-          <p className="text-iw-muted text-sm mt-1">
-            {linhasFiltradas.length} de {linhas.length} aluno{linhas.length === 1 ? "" : "s"}
-            {temFiltroAtivo ? " (filtro aplicado)" : " vinculado" + (linhas.length === 1 ? "" : "s") + " a você"}.
-          </p>
+          {titulo !== null && (
+            <>
+              <h1 className="text-2xl font-black text-iw-navy">{titulo ?? "Meus alunos"}</h1>
+              <p className="text-iw-muted text-sm mt-1">
+                {linhasFiltradas.length} de {linhas.length} aluno{linhas.length === 1 ? "" : "s"}
+                {temFiltroAtivo ? " (filtro aplicado)" : secretaria ? " nos seus núcleos" : " vinculado" + (linhas.length === 1 ? "" : "s") + " a você"}.
+              </p>
+            </>
+          )}
         </div>
         <div className="flex items-center gap-4 flex-wrap">
           <BuscaEFiltro
@@ -370,8 +411,21 @@ export default function ProfessorPainel({
             <tbody>
               {gruposPorTurma.map((grupo, idx) => {
                 const turmaAberta = temFiltroAtivo || turmasAbertas.has(grupo.chave);
-                const grupoVisivel = !grupo.legado || legadoAberto || temFiltroAtivo;
-                const primeiroDoBloco = idx === 0 || gruposPorTurma[idx - 1].legado !== grupo.legado;
+                const blocoAberto = !grupo.legado || legadoAberto || temFiltroAtivo;
+                const chaveNucleo = `${grupo.legado ? "L" : "N"}|${grupo.nucleo}`;
+                const nucleoAberto = !secretaria || temFiltroAtivo || nucleosAbertos.has(chaveNucleo);
+                const grupoVisivel = blocoAberto && nucleoAberto;
+                const anterior = idx > 0 ? gruposPorTurma[idx - 1] : null;
+                const proximo = idx < gruposPorTurma.length - 1 ? gruposPorTurma[idx + 1] : null;
+                const primeiroDoBloco = !anterior || anterior.legado !== grupo.legado;
+                const ultimoDoBloco = !proximo || proximo.legado !== grupo.legado;
+                const primeiroDoNucleo =
+                  secretaria && blocoAberto && (primeiroDoBloco || anterior!.nucleo !== grupo.nucleo);
+                const totalDoNucleo = secretaria
+                  ? gruposPorTurma
+                      .filter((g) => g.legado === grupo.legado && g.nucleo === grupo.nucleo)
+                      .reduce((soma, g) => soma + g.linhas.length, 0)
+                  : 0;
                 return (
                 <Fragment key={grupo.chave}>
                   {primeiroDoBloco && (
@@ -390,7 +444,26 @@ export default function ProfessorPainel({
                           {grupo.legado ? "Alunos do sistema antigo (legado)" : "Alunos novos"}
                           <span className="font-semibold text-iw-muted text-[11pt]">
                             — {grupo.legado ? totalLegado : totalNovos}
-                            {grupo.legado ? " ainda não habilitados. Clique para abrir." : " (sistema atual)"}
+                            {grupo.legado ? " (clique para abrir)" : " (sistema atual)"}
+                          </span>
+                        </span>
+                      </td>
+                    </tr>
+                  )}
+                  {primeiroDoNucleo && (
+                    <tr
+                      onClick={() => toggleNucleo(chaveNucleo)}
+                      className="bg-amber-50/60 border-b border-iw-border cursor-pointer hover:bg-iw-gold/10 transition-colors"
+                    >
+                      <td colSpan={5} className="px-4 py-3 text-[12.5pt] font-black text-iw-navy">
+                        <span className="inline-flex items-center gap-2">
+                          {nucleoAberto ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 bg-amber-100 rounded px-1.5 py-0.5">
+                            núcleo
+                          </span>
+                          {grupo.nucleo}
+                          <span className="font-semibold text-iw-muted text-[11pt]">
+                            ({totalDoNucleo} aluno{totalDoNucleo === 1 ? "" : "s"})
                           </span>
                         </span>
                       </td>
@@ -417,11 +490,14 @@ export default function ProfessorPainel({
                     return (
                       <Fragment key={l.matriculaId}>
                     <tr
-                      onClick={() => toggleExpandido(l.matriculaId)}
-                      className="border-b border-iw-border/60 last:border-b-0 hover:bg-iw-bg/60 cursor-pointer transition-colors"
+                      onClick={l.detalhado ? () => toggleExpandido(l.matriculaId) : undefined}
+                      className={`border-b border-iw-border/60 last:border-b-0 hover:bg-iw-bg/60 transition-colors ${
+                        l.detalhado ? "cursor-pointer" : ""
+                      }`}
                     >
                       <td className="px-4 py-2.5 text-iw-muted">
-                        {aberto ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                        {l.detalhado &&
+                          (aberto ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />)}
                       </td>
                       <td className="px-2 py-2.5">
                         <p className="font-bold text-iw-navy truncate max-w-[220px]">{l.nome}</p>
@@ -438,31 +514,48 @@ export default function ProfessorPainel({
                           <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#FFFFFF] text-iw-navy border-[1.5px] border-[#CF8403] shrink-0">
                             {l.status}
                           </span>
-                          <ReenviarLinkButton
-                            action={reenviarLinkAction}
-                            campo="aluno_id"
-                            valor={l.alunoId}
-                            nome={l.nome}
-                            email={l.email}
-                            tipo="aluno"
-                            title="Reenviar link de matrícula/acesso pro aluno"
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#FFFFFF] text-iw-navy border-[1.5px] border-[#CF8403] hover:bg-iw-gold/10 transition-colors shrink-0"
-                          />
-                          {/* 26/10/2026, pedido do Joaquim: editar data e valor das parcelas
-                              (lançados errados). Caixa alta, borda dourada, fundo preto, texto branco. */}
-                          <Link
-                            href={`/professor/alunos/financeiro/${l.matriculaId}`}
-                            onClick={(e) => e.stopPropagation()}
-                            title="Editar datas e valores das parcelas deste aluno"
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold uppercase bg-black text-white border-[1.5px] border-[#CF8403] hover:opacity-80 transition-opacity shrink-0"
-                          >
-                            Financeiro
-                          </Link>
+                          {l.detalhado ? (
+                            <>
+                              <ReenviarLinkButton
+                                action={reenviarLinkAction}
+                                campo="aluno_id"
+                                valor={l.alunoId}
+                                nome={l.nome}
+                                email={l.email}
+                                tipo="aluno"
+                                title="Reenviar link de matrícula/acesso pro aluno"
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#FFFFFF] text-iw-navy border-[1.5px] border-[#CF8403] hover:bg-iw-gold/10 transition-colors shrink-0"
+                              />
+                              {/* 26/10/2026, pedido do Joaquim: editar data e valor das parcelas
+                                  (lançados errados). Caixa alta, borda dourada, fundo preto, texto branco. */}
+                              <Link
+                                href={hrefFinanceiro(l)}
+                                onClick={(e) => e.stopPropagation()}
+                                title="Editar datas e valores das parcelas deste aluno"
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold uppercase bg-black text-white border-[1.5px] border-[#CF8403] hover:opacity-80 transition-opacity shrink-0"
+                              >
+                                Financeiro
+                              </Link>
+                            </>
+                          ) : secretaria ? (
+                            // Legado: a ficha da matrícula tem o cartão "Habilitar aluno do legado".
+                            <Link
+                              href={l.matriculaId.startsWith("aluno-") ? hrefArea(l) : hrefEditar(l)}
+                              onClick={(e) => e.stopPropagation()}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-black text-white border-[1.5px] border-[#CF8403] hover:opacity-80 transition-opacity shrink-0"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Abrir ficha
+                            </Link>
+                          ) : (
+                            <span className="text-[11px] text-iw-muted">
+                              Consulta. Para matricular, use Matrícula com o CPF.
+                            </span>
+                          )}
                         </div>
                       </td>
                     </tr>
 
-                    {aberto && (
+                    {aberto && l.detalhado && (
                       <tr className="border-b border-iw-border/60 last:border-b-0 bg-iw-bg/40">
                         <td colSpan={5} className="px-5 py-4 space-y-3">
                           {l.convitePendente && (
@@ -517,6 +610,8 @@ export default function ProfessorPainel({
                                         <span className="text-iw-success font-bold shrink-0 flex items-center gap-1">
                                           <CheckCircle2 className="w-3 h-3" /> Paga
                                         </span>
+                                      ) : !podeBaixar ? (
+                                        <span className="text-iw-muted shrink-0">Em aberto. Baixa pelo Financeiro.</span>
                                       ) : (
                                         <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                                           <button
@@ -634,7 +729,7 @@ export default function ProfessorPainel({
                                 escopada ao próprio professor (ver professor/actions.ts:
                                 professorAtualizarMatriculaAction e afins). */}
                             <Link
-                              href={`/professor/alunos/area/${l.matriculaId}`}
+                              href={hrefArea(l)}
                               onClick={(e) => e.stopPropagation()}
                               className="shrink-0 inline-flex items-center gap-1.5 bg-white hover:bg-black/5 border border-black text-black font-bold text-[11px] px-3 py-1.5 rounded-lg transition-colors"
                             >
@@ -642,7 +737,7 @@ export default function ProfessorPainel({
                               Área do aluno / Testes
                             </Link>
                             <Link
-                              href={`/professor/alunos/editar/${l.matriculaId}`}
+                              href={hrefEditar(l)}
                               onClick={(e) => e.stopPropagation()}
                               className="shrink-0 inline-flex items-center gap-1.5 bg-black hover:opacity-80 border border-black text-white font-bold text-[11px] px-3 py-1.5 rounded-lg transition-opacity"
                             >
@@ -656,22 +751,38 @@ export default function ProfessorPainel({
                       </Fragment>
                     );
                   })}
+                  {ultimoDoBloco && (
+                    <tr className="bg-iw-bg/60 border-b border-iw-border">
+                      <td colSpan={5} className="px-4 py-2.5 text-[11pt] font-black text-iw-navy">
+                        {grupo.legado ? "Total alunos antigos" : "Total alunos novos"} —{" "}
+                        {grupo.legado ? totalLegado : totalNovos}
+                      </td>
+                    </tr>
+                  )}
                 </Fragment>
                 );
               })}
               {totalLegado === 0 && (
-                <tr className="bg-iw-navy/5 border-b border-iw-border">
-                  <td colSpan={5} className="px-4 py-3 text-[13pt] font-black text-black">
-                    Alunos do sistema antigo (legado){" "}
-                    <span className="font-semibold text-iw-muted text-[11pt]">
-                      — nenhum aluno do sistema antigo vinculado a você.
-                    </span>
-                  </td>
-                </tr>
+                <>
+                  <tr className="bg-iw-navy/5 border-b border-iw-border">
+                    <td colSpan={5} className="px-4 py-3 text-[13pt] font-black text-black">
+                      Alunos do sistema antigo (legado){" "}
+                      <span className="font-semibold text-iw-muted text-[11pt]">
+                        — nenhum aluno do sistema antigo neste filtro.
+                      </span>
+                    </td>
+                  </tr>
+                  <tr className="bg-iw-bg/60 border-b border-iw-border">
+                    <td colSpan={5} className="px-4 py-2.5 text-[11pt] font-black text-iw-navy">
+                      Total alunos antigos — 0
+                    </td>
+                  </tr>
+                </>
               )}
               <tr className="bg-iw-navy/5 border-t-2 border-iw-navy">
                 <td colSpan={5} className="px-4 py-3 text-[11pt] font-black text-iw-navy uppercase tracking-wide">
-                  Total geral — {linhasFiltradas.length} aluno{linhasFiltradas.length === 1 ? "" : "s"}
+                  Total geral — {linhasFiltradas.length} aluno{linhasFiltradas.length === 1 ? "" : "s"} ({totalNovos} novo
+                  {totalNovos === 1 ? "" : "s"} + {totalLegado} antigo{totalLegado === 1 ? "" : "s"})
                 </td>
               </tr>
             </tbody>
