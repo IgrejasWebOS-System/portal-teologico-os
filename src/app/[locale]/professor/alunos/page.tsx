@@ -75,7 +75,7 @@ export default async function AlunosDoProfessorPage({
 
   const [alunosRes, avaliacoesRes, contasRes] = await Promise.all([
     alunoIds.length
-      ? admin.from("ead_alunos").select("id, user_id, nome_completo, cpf, email, status, convite_status").in("id", alunoIds)
+      ? admin.from("ead_alunos").select("id, user_id, nome_completo, cpf, email, status, convite_status, matricula").in("id", alunoIds)
       : Promise.resolve({ data: [] }),
     matriculaIds.length
       ? admin
@@ -161,6 +161,8 @@ export default async function AlunosDoProfessorPage({
       media,
       parcelas,
       convitePendente: aluno?.convite_status === "FALHOU",
+      // Legado = ficha do sistema antigo (CETADP-LEG-*) ainda não habilitada.
+      legado: !!aluno?.matricula?.startsWith("CETADP-LEG-") && aluno?.status !== "ATIVO",
     };
   });
 
