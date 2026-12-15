@@ -1089,6 +1089,14 @@ export default function EditarMatriculaForm({
       <HabilitarLegadoCard
         alunoId={aluno.id}
         ativo={aluno.status === "ATIVO"}
+        cursoInicial={(() => {
+          const c = String(matricula.curso_nome_snapshot ?? "")
+            .normalize("NFD")
+            .replace(/[̀-ͯ]/g, "")
+            .toLowerCase();
+          return c.includes("basico") ? "BASICO" : c.includes("medio") ? "MEDIO" : "";
+        })()}
+        emailAluno={aluno.email ?? null}
         className="lg:flex-1 lg:min-h-[18.5rem]"
       />
 

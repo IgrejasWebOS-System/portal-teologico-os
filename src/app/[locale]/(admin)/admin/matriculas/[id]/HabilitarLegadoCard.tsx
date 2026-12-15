@@ -28,13 +28,19 @@ export default function HabilitarLegadoCard({
   alunoId,
   ativo,
   className,
+  cursoInicial = "",
+  emailAluno = null,
 }: {
   alunoId: string;
   ativo: boolean;
   className?: string;
+  // 15/12/2026: a ficha já sabe o curso da matrícula; o cartão nasce com ele selecionado.
+  cursoInicial?: "" | "BASICO" | "MEDIO";
+  emailAluno?: string | null;
 }) {
   const router = useRouter();
-  const [curso, setCurso] = useState<"" | "BASICO" | "MEDIO">("");
+  const [curso, setCurso] = useState<"" | "BASICO" | "MEDIO">(cursoInicial);
+  const emailDeMentira = !!emailAluno && emailAluno.toLowerCase().endsWith("@sem-email.invalid");
   const [data, setData] = useState("");
   const [pendente, iniciar] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -146,6 +152,12 @@ export default function HabilitarLegadoCard({
           />
         </label>
       </div>
+      {emailDeMentira && (
+        <p className="text-xs font-semibold text-iw-warning">
+          O e-mail deste aluno ainda é o provisório do legado ({emailAluno}). Corrija o e-mail na ficha e salve antes
+          de habilitar, senão o convite de acesso não chega.
+        </p>
+      )}
       <button
         type="button"
         onClick={habilitar}
