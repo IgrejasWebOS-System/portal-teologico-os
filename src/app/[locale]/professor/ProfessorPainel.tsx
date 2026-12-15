@@ -291,27 +291,20 @@ export default function ProfessorPainel({
   // subtotal individual por turma e total geral — antes era uma lista
   // plana. Agrupa pelo course_edition_id (turma); quem não tem turma
   // vinculada (cadastro antigo/avulso) cai num grupo "Sem turma vinculada".
-  const turmaLabelPorId = useMemo(
-    () => new Map(turmasFiltroOptions.map((t) => [t.id, t.label])),
-    [turmasFiltroOptions]
-  );
-
+  // 15/12/2026, pedido do Joaquim: dentro de "Alunos novos" e de "Alunos do sistema antigo" a
+  // separação é só por CURSO (Básico / Médio), não por turma. A turma continua no filtro do topo.
   const gruposPorTurma = useMemo(() => {
     const map = new Map<string, { chave: string; label: string; legado: boolean; linhas: LinhaAluno[] }>();
     for (const l of linhasFiltradas) {
-      const key = `${l.courseEditionId ?? "__sem_turma__"}|${l.curso}|${l.legado ? "L" : "N"}`;
-      // Turma de curso diferente (Básico/Médio) nunca se mistura: o rótulo leva o curso.
-      const label = l.courseEditionId
-        ? turmaLabelPorId.get(l.courseEditionId) ?? `${l.curso}`
-        : `${l.curso} — sem turma vinculada`;
-      if (!map.has(key)) map.set(key, { chave: key, label, legado: l.legado, linhas: [] });
+      const key = `${l.curso}|${l.legado ? "L" : "N"}`;
+      if (!map.has(key)) map.set(key, { chave: key, label: l.curso, legado: l.legado, linhas: [] });
       map.get(key)!.linhas.push(l);
     }
-    // Novos primeiro, legado depois; dentro de cada bloco, por nome da turma.
+    // Novos primeiro, legado depois; dentro de cada bloco, por nome do curso.
     return Array.from(map.values()).sort(
       (a, b) => Number(a.legado) - Number(b.legado) || a.label.localeCompare(b.label, "pt-BR")
     );
-  }, [linhasFiltradas, turmaLabelPorId]);
+  }, [linhasFiltradas]);
 
   const totalNovos = linhasFiltradas.filter((l) => !l.legado).length;
   const totalLegado = linhasFiltradas.length - totalNovos;
@@ -409,9 +402,7 @@ export default function ProfessorPainel({
                 const blocoAberto = temFiltroAtivo || (grupo.legado ? legadoAberto : novosAberto);
                 const grupoVisivel = blocoAberto;
                 const anterior = idx > 0 ? gruposPorTurma[idx - 1] : null;
-                const proximo = idx < gruposPorTurma.length - 1 ? gruposPorTurma[idx + 1] : null;
                 const primeiroDoBloco = !anterior || anterior.legado !== grupo.legado;
-                const ultimoDoBloco = !proximo || proximo.legado !== grupo.legado;
                 return (
                 <Fragment key={grupo.chave}>
                   {primeiroDoBloco && (
@@ -419,7 +410,7 @@ export default function ProfessorPainel({
                       onClick={() => (grupo.legado ? setLegadoAberto((v) => !v) : setNovosAberto((v) => !v))}
                       className="bg-iw-navy/5 border-b border-iw-border cursor-pointer hover:bg-iw-gold/10 transition-colors"
                     >
-                      <td colSpan={colunas} className="px-4 py-3 text-[13pt] font-black text-black">
+                      <td colSpan={colunas} className="px-4 py-3 text-[13pt] font-black text-black uppercase">
                         <span className="inline-flex items-center gap-2">
                           {blocoAberto ? (
                             <ChevronDown className="w-4 h-4 shrink-0" />
@@ -427,7 +418,7 @@ export default function ProfessorPainel({
                             <ChevronRight className="w-4 h-4 shrink-0" />
                           )}
                           {grupo.legado ? "Alunos do sistema antigo (legado)" : "Alunos novos"}
-                          <span className="font-semibold text-iw-muted text-[11pt]">
+                          <span className="font-semibold text-iw-muted text-[11pt] uppercase">
                             — {grupo.legado ? totalLegado : totalNovos}
                             {grupo.legado ? " (sistema antigo)" : " (sistema atual)"}
                           </span>
@@ -444,9 +435,7 @@ export default function ProfessorPainel({
                       <span className="inline-flex items-center gap-2">
                         {turmaAberta ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
                         {grupo.label}
-                        <span className="font-semibold text-iw-muted normal-case text-[11pt]">
-                          ({grupo.linhas.length} aluno{grupo.linhas.length === 1 ? "" : "s"})
-                        </span>
+                        <span className="font-semibold text-iw-muted text-[11pt]">— {grupo.linhas.length}</span>
                       </span>
                     </td>
                   </tr>
@@ -717,38 +706,24 @@ export default function ProfessorPainel({
                       </Fragment>
                     );
                   })}
-                  {ultimoDoBloco && (
-                    <tr className="bg-iw-bg/60 border-b border-iw-border">
-                      <td colSpan={colunas} className="px-4 py-2.5 text-[11pt] font-black text-iw-navy">
-                        {grupo.legado ? "Total alunos antigos" : "Total alunos novos"} —{" "}
-                        {grupo.legado ? totalLegado : totalNovos}
-                      </td>
-                    </tr>
-                  )}
                 </Fragment>
                 );
               })}
               {totalLegado === 0 && (
-                <>
-                  <tr className="bg-iw-navy/5 border-b border-iw-border">
-                    <td colSpan={colunas} className="px-4 py-3 text-[13pt] font-black text-black">
-                      Alunos do sistema antigo (legado){" "}
-                      <span className="font-semibold text-iw-muted text-[11pt]">
-                        — nenhum aluno do sistema antigo neste filtro.
-                      </span>
-                    </td>
-                  </tr>
-                  <tr className="bg-iw-bg/60 border-b border-iw-border">
-                    <td colSpan={colunas} className="px-4 py-2.5 text-[11pt] font-black text-iw-navy">
-                      Total alunos antigos — 0
-                    </td>
-                  </tr>
-                </>
+                <tr className="bg-iw-navy/5 border-b border-iw-border">
+                  <td colSpan={colunas} className="px-4 py-3 text-[13pt] font-black text-black uppercase">
+                    Alunos do sistema antigo (legado){" "}
+                    <span className="font-semibold text-iw-muted text-[11pt]">
+                      — nenhum aluno do sistema antigo neste filtro.
+                    </span>
+                  </td>
+                </tr>
               )}
               <tr className="bg-iw-navy/5 border-t-2 border-iw-navy">
                 <td colSpan={colunas} className="px-4 py-3 text-[11pt] font-black text-iw-navy uppercase tracking-wide">
-                  Total geral — {linhasFiltradas.length} aluno{linhasFiltradas.length === 1 ? "" : "s"} ({totalNovos} novo
-                  {totalNovos === 1 ? "" : "s"} + {totalLegado} antigo{totalLegado === 1 ? "" : "s"})
+                  Total geral — {linhasFiltradas.length} aluno{linhasFiltradas.length === 1 ? "" : "s"}
+                  {"  "}({totalNovos} novo{totalNovos === 1 ? "" : "s"}){"  "}—{"  "}({totalLegado} antigo
+                  {totalLegado === 1 ? "" : "s"})
                 </td>
               </tr>
             </tbody>

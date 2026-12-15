@@ -13,7 +13,7 @@ import { ChevronRight } from "lucide-react";
 type Nivel = 1 | 2 | 3;
 
 const ESTILO: Record<Nivel, { caixa: string; titulo: string }> = {
-  1: { caixa: "bg-iw-surface border border-iw-border rounded-2xl shadow-sm", titulo: "px-4 py-3 text-lg font-black" },
+  1: { caixa: "bg-iw-surface border border-iw-border rounded-2xl shadow-sm", titulo: "px-4 py-3 text-lg font-black uppercase" },
   2: { caixa: "bg-iw-bg/40 border border-iw-border rounded-xl", titulo: "px-4 py-2.5 text-base font-black" },
   3: { caixa: "bg-iw-surface border border-iw-border rounded-lg", titulo: "px-4 py-2 text-sm font-bold" },
 };
