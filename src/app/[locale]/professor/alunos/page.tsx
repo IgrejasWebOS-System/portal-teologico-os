@@ -70,7 +70,55 @@ export default async function AlunosDoProfessorPage({
     .eq("professor_id", professor.id)
     .order("curso_nome_snapshot");
 
-  const listaMatriculas = matriculas ?? [];
+  const listaPropria = matriculas ?? [];
+
+  // 14/12/2026: legado do NÚCLEO do professor. O legado não pertence a professor (as matrículas
+  // CETADP-LEG-* não têm professor_id); ele pertence à igreja/unidade. Entram as matrículas legado
+  // das turmas cujo núcleo é a unidade do professor.
+  // 15/12/2026: aluno do legado já HABILITADO (ATIVO) deixa de ser só consulta: entra na lista
+  // completa (parcelas, progresso, ações) e aparece em "Alunos novos".
+  const idsProprios = new Set(listaPropria.map((m) => m.id));
+  type MatLegado = {
+    id: string;
+    aluno_id: string;
+    course_edition_id: string | null;
+    curso_nome_snapshot: string | null;
+    matricula: string;
+    status: string;
+    data_matricula: string | null;
+    course_id: string | null;
+  };
+  let edicoesNucleo: { id: string; nome: string | null; classe: string | null }[] = [];
+  let doNucleo: MatLegado[] = [];
+  const alunoLegadoPorId = new Map<
+    string,
+    { id: string; nome_completo: string; cpf: string | null; email: string | null; status: string | null }
+  >();
+  if (professor.unit_id) {
+    const { data: ed } = await admin.from("course_editions").select("id, nome, classe").eq("unit_id", professor.unit_id);
+    edicoesNucleo = ed ?? [];
+    const edIds = edicoesNucleo.map((e) => e.id);
+    if (edIds.length > 0) {
+      const { data: matsLegado } = await admin
+        .from("ead_matriculas")
+        .select("id, aluno_id, course_id, course_edition_id, curso_nome_snapshot, matricula, status, data_matricula")
+        .like("matricula", "CETADP-LEG-%")
+        .in("course_edition_id", edIds)
+        .range(0, 4999);
+      doNucleo = ((matsLegado ?? []) as MatLegado[]).filter((m) => !idsProprios.has(m.id));
+      const alunoIdsLegado = Array.from(new Set(doNucleo.map((m) => m.aluno_id)));
+      for (let i = 0; i < alunoIdsLegado.length; i += 200) {
+        const { data: lote } = await admin
+          .from("ead_alunos")
+          .select("id, nome_completo, cpf, email, status")
+          .in("id", alunoIdsLegado.slice(i, i + 200));
+        for (const a of lote ?? []) alunoLegadoPorId.set(a.id, a);
+      }
+    }
+  }
+  const habilitadosDoNucleo = doNucleo.filter((m) => alunoLegadoPorId.get(m.aluno_id)?.status === "ATIVO");
+  const soConsultaDoNucleo = doNucleo.filter((m) => alunoLegadoPorId.get(m.aluno_id)?.status !== "ATIVO");
+  const listaMatriculas = [...listaPropria, ...habilitadosDoNucleo];
   const alunoIds = Array.from(new Set(listaMatriculas.map((m) => m.aluno_id)));
   const matriculaIds = listaMatriculas.map((m) => m.id);
 
@@ -164,79 +212,51 @@ export default async function AlunosDoProfessorPage({
       convitePendente: aluno?.convite_status === "FALHOU",
       // Legado = matrícula do curso vinda do sistema antigo (CETADP-LEG-*).
       // A matrícula nova de um aluno habilitado fica em "Alunos novos".
-      legado: ehMatriculaLegado(m.matricula),
+      // Legado = matrícula do sistema antigo (CETADP-LEG-*) de aluno ainda NÃO habilitado.
+      // Aluno habilitado (ATIVO) aparece em "Alunos novos".
+      legado: ehMatriculaLegado(m.matricula) && aluno?.status !== "ATIVO",
       nucleo: "",
       detalhado: true,
     };
   });
 
-  // 14/12/2026: legado do NÚCLEO do professor. O legado não pertence a
-  // professor (as matrículas CETADP-LEG-* não têm professor_id); ele pertence à
-  // igreja/unidade. Aqui entram as matrículas legado das turmas cujo núcleo é a
-  // unidade do professor. Linha enxuta: sem progresso/parcelas, só consulta.
-  const idsProprios = new Set(listaMatriculas.map((m) => m.id));
+  // Aluno do legado ainda NÃO habilitado: linha enxuta (sem progresso/parcelas), com "Abrir ficha".
   const linhasLegado: LinhaAluno[] = [];
   const opcoesTurmaLegado: { id: string; label: string }[] = [];
-  if (professor.unit_id) {
-    const { data: edicoesNucleo } = await admin
-      .from("course_editions")
-      .select("id, nome, classe")
-      .eq("unit_id", professor.unit_id);
-    const edIds = (edicoesNucleo ?? []).map((e) => e.id);
-    if (edIds.length > 0) {
-      const { data: matsLegado } = await admin
-        .from("ead_matriculas")
-        .select("id, aluno_id, course_edition_id, curso_nome_snapshot, matricula, status, data_matricula")
-        .like("matricula", "CETADP-LEG-%")
-        .in("course_edition_id", edIds)
-        .range(0, 4999);
-      const doNucleo = (matsLegado ?? []).filter((m) => !idsProprios.has(m.id));
-      const alunoIdsLegado = Array.from(new Set(doNucleo.map((m) => m.aluno_id)));
-      const alunosLegado: { id: string; nome_completo: string; cpf: string | null; email: string | null }[] = [];
-      for (let i = 0; i < alunoIdsLegado.length; i += 200) {
-        const { data: lote } = await admin
-          .from("ead_alunos")
-          .select("id, nome_completo, cpf, email")
-          .in("id", alunoIdsLegado.slice(i, i + 200));
-        alunosLegado.push(...(lote ?? []));
-      }
-      const alunoLegadoPorId = new Map(alunosLegado.map((a) => [a.id, a]));
-      for (const m of doNucleo) {
-        const a = alunoLegadoPorId.get(m.aluno_id);
-        linhasLegado.push({
-          matriculaId: m.id,
-          courseEditionId: m.course_edition_id,
-          alunoId: m.aluno_id,
-          nome: a?.nome_completo ?? "—",
-          cpf: a?.cpf ?? null,
-          email: a?.email ?? null,
-          curso: m.curso_nome_snapshot,
-          numeroMatricula: m.matricula,
-          status: m.status,
-          dataMatricula: m.data_matricula,
-          progresso: 0,
-          testesFinalizados: 0,
-          media: { media: null, aprovado: null, quantidade: 0 },
-          parcelas: { pagas: 0, total: 0, lista: [] },
-          convitePendente: false,
-          legado: true,
-          nucleo: "",
-          detalhado: false,
-        });
-      }
-      // Rótulo da turma legado: "Curso — turma (Classe X)", igual ao das turmas do professor.
-      const edicaoPorId = new Map((edicoesNucleo ?? []).map((e) => [e.id, e]));
-      const jaListada = new Set<string>();
-      for (const m of doNucleo) {
-        if (!m.course_edition_id || jaListada.has(m.course_edition_id)) continue;
-        jaListada.add(m.course_edition_id);
-        const e = edicaoPorId.get(m.course_edition_id);
-        opcoesTurmaLegado.push({
-          id: m.course_edition_id,
-          label: `${m.curso_nome_snapshot ?? "Curso"} — ${e?.nome ?? "Turma"}${e?.classe ? ` (Classe ${e.classe})` : ""}`,
-        });
-      }
-    }
+  for (const m of soConsultaDoNucleo) {
+    const a = alunoLegadoPorId.get(m.aluno_id);
+    linhasLegado.push({
+      matriculaId: m.id,
+      courseEditionId: m.course_edition_id,
+      alunoId: m.aluno_id,
+      nome: a?.nome_completo ?? "—",
+      cpf: a?.cpf ?? null,
+      email: a?.email ?? null,
+      curso: m.curso_nome_snapshot ?? "Curso",
+      numeroMatricula: m.matricula,
+      status: m.status,
+      dataMatricula: m.data_matricula,
+      progresso: 0,
+      testesFinalizados: 0,
+      media: { media: null, aprovado: null, quantidade: 0 },
+      parcelas: { pagas: 0, total: 0, lista: [] },
+      convitePendente: false,
+      legado: true,
+      nucleo: "",
+      detalhado: false,
+    });
+  }
+  // Rótulo da turma legado: "Curso — turma (Classe X)", igual ao das turmas do professor.
+  const edicaoPorId = new Map(edicoesNucleo.map((e) => [e.id, e]));
+  const jaListada = new Set<string>();
+  for (const m of doNucleo) {
+    if (!m.course_edition_id || jaListada.has(m.course_edition_id)) continue;
+    jaListada.add(m.course_edition_id);
+    const e = edicaoPorId.get(m.course_edition_id);
+    opcoesTurmaLegado.push({
+      id: m.course_edition_id,
+      label: `${m.curso_nome_snapshot ?? "Curso"} — ${e?.nome ?? "Turma"}${e?.classe ? ` (Classe ${e.classe})` : ""}`,
+    });
   }
   const linhasTodas = [...linhas, ...linhasLegado];
   const turmasOpcoesTodas = [

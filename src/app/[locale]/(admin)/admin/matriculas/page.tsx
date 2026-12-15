@@ -196,7 +196,8 @@ export default async function MatriculasPage({ searchParams }: PageProps) {
     church_id: string | null;
   };
   const infoDoAluno = (m: MatriculaRow) => m.ead_alunos as unknown as AlunoInfoLista | null;
-  const ehLegado = (m: MatriculaRow) => ehMatriculaLegado(m.matricula);
+  // 15/12/2026: aluno do legado já HABILITADO (ATIVO) conta como matrícula nova.
+  const ehLegado = (m: MatriculaRow) => ehMatriculaLegado(m.matricula) && infoDoAluno(m)?.status !== "ATIVO";
   const matriculasNovas = matriculas.filter((m) => !ehLegado(m));
   const matriculasLegado = matriculas.filter(ehLegado);
 

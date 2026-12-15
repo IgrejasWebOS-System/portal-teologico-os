@@ -4,6 +4,7 @@ import { BookUser, Pencil, ArrowLeft } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { checkIsProfessor } from "@/utils/professor";
+import { professorPodeNaMatricula } from "@/utils/professorLegado";
 import AreaDoAlunoPainel from "@/components/aluno/AreaDoAlunoPainel";
 import { carregarAlunoPainelDataPorAlunoId } from "@/utils/aluno/painel";
 
@@ -33,12 +34,12 @@ export default async function AreaDoAlunoProfessorPage({ params }: { params: Pro
   const admin = createAdminClient();
   const { data: matricula } = await admin
     .from("ead_matriculas")
-    .select("id, aluno_id, professor_id, matricula")
+    .select("id, aluno_id, professor_id, matricula, course_edition_id")
     .eq("id", id)
     .maybeSingle();
 
   if (!matricula) notFound();
-  if (matricula.professor_id !== professor.id) {
+  if (!(await professorPodeNaMatricula(admin, professor, matricula))) {
     redirect("/professor/alunos?error=" + encodeURIComponent("Esse aluno não pertence a você."));
   }
 

@@ -2,6 +2,7 @@ import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { checkIsProfessor } from "@/utils/professor";
+import { professorPodeNaMatricula } from "@/utils/professorLegado";
 import EditorParcelasAluno from "@/components/financeiro/EditorParcelasAluno";
 import { professorEditarParcelaAction } from "../../../actions";
 
@@ -29,11 +30,11 @@ export default async function FinanceiroAlunoProfessorPage({ params, searchParam
   const admin = createAdminClient();
   const { data: matricula } = await admin
     .from("ead_matriculas")
-    .select("id, aluno_id, professor_id, matricula, curso_nome_snapshot, ead_alunos(nome_completo)")
+    .select("id, aluno_id, professor_id, matricula, course_edition_id, curso_nome_snapshot, ead_alunos(nome_completo)")
     .eq("id", id)
     .maybeSingle();
   if (!matricula) notFound();
-  if (matricula.professor_id !== professor.id) {
+  if (!(await professorPodeNaMatricula(admin, professor, matricula))) {
     redirect("/professor/alunos?error=" + encodeURIComponent("Esse aluno não pertence a você."));
   }
 
