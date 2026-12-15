@@ -22,7 +22,8 @@ async function alunoNoEscopo(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   admin: any,
   alunoId: string,
-  professorId: string | null
+  professorId: string | null,
+  professorUnitId: string | null = null
 ): Promise<boolean> {
   const { data: visivel } = await supabase.from("ead_alunos").select("id").eq("id", alunoId).maybeSingle();
   if (visivel) return true;
@@ -34,7 +35,21 @@ async function alunoNoEscopo(
     .eq("professor_id", professorId)
     .limit(1)
     .maybeSingle();
-  return !!dele;
+  if (dele) return true;
+  // 15/12/2026: aluno do sistema antigo (CETADP-LEG-*) em turma do núcleo do professor.
+  if (!professorUnitId) return false;
+  const { data: edicoes } = await admin.from("course_editions").select("id").eq("unit_id", professorUnitId);
+  const edIds = (edicoes ?? []).map((e: { id: string }) => e.id);
+  if (edIds.length === 0) return false;
+  const { data: legado } = await admin
+    .from("ead_matriculas")
+    .select("id")
+    .eq("aluno_id", alunoId)
+    .like("matricula", "CETADP-LEG-%")
+    .in("course_edition_id", edIds)
+    .limit(1)
+    .maybeSingle();
+  return !!legado;
 }
 
 export interface HabilitacaoLegadoInfo {
@@ -64,7 +79,7 @@ export async function buscarHabilitacaoLegadoAction(alunoId: string): Promise<Ha
   ]);
   if (!staff && !secretario && !professor) return null;
   const admin = createAdminClient();
-  if (!(await alunoNoEscopo(supabase, admin, alunoId, professor?.id ?? null))) return null;
+  if (!(await alunoNoEscopo(supabase, admin, alunoId, professor?.id ?? null, professor?.unit_id ?? null))) return null;
 
   const { data } = await admin
     .from("auditoria_acoes")
@@ -143,7 +158,7 @@ export async function habilitarAlunoLegadoAction(
 
   // Escopo: se a RLS não deixa esta pessoa ler o aluno, ela não pode habilitá-lo — exceto o
   // professor que é DONO de uma matrícula do aluno (mesma regra da tela de edição).
-  if (!(await alunoNoEscopo(supabase, admin, alunoId, professor?.id ?? null))) {
+  if (!(await alunoNoEscopo(supabase, admin, alunoId, professor?.id ?? null, professor?.unit_id ?? null))) {
     return { ok: false, erro: "Aluno fora do seu escopo ou não encontrado." };
   }
 
