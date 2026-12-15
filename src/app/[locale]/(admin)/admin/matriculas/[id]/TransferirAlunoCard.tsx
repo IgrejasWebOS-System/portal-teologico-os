@@ -19,7 +19,13 @@ import {
 
 const PAPEL: Record<string, string> = { ADMIN_GLOBAL: "Admin", SECRETARIA: "Secretaria", PROFESSOR: "Professor" };
 
-export default function TransferirAlunoCard({ matriculaId }: { matriculaId: string }) {
+export default function TransferirAlunoCard({
+  matriculaId,
+  className = "",
+}: {
+  matriculaId: string;
+  className?: string;
+}) {
   const router = useRouter();
   const [dados, setDados] = useState<DadosTransferencia | null>(null);
   const [historico, setHistorico] = useState<TransferenciaHistorico[]>([]);
@@ -81,7 +87,7 @@ export default function TransferirAlunoCard({ matriculaId }: { matriculaId: stri
   // (Aluno habilitado + Cancelar matrícula) e o conteúdo rola por dentro, para a
   // tela não "pular" quando o histórico cresce. No celular fica uma coluna normal.
   return (
-    <div className="relative min-h-[24rem] lg:min-h-[34rem]">
+    <div className={`relative min-h-[18.5rem] ${className}`}>
     <div className="bg-iw-surface rounded-2xl border border-iw-gold shadow-sm p-6 space-y-3 lg:absolute lg:inset-0 lg:overflow-y-auto">
       <div className="flex items-center gap-2">
         <ArrowRightLeft className="w-5 h-5 text-iw-gold" />

@@ -215,6 +215,19 @@ function SubmitButton({ label, pendingLabel }: { label: string; pendingLabel: st
   );
 }
 
+// Botão de salvar fora do <form> (15/12/2026: "Salvar alterações" por último na tela).
+function SubmitButtonExterno({ label, formId }: { label: string; formId: string }) {
+  return (
+    <button
+      type="submit"
+      form={formId}
+      className="inline-flex items-center gap-2 bg-[#E88D0C] hover:opacity-90 text-white font-bold px-6 py-3 rounded-xl text-sm transition-opacity border border-black"
+    >
+      <Send className="w-4 h-4" /> {label}
+    </button>
+  );
+}
+
 const PAGAMENTO_STATUS_STYLE: Record<string, string> = {
   PAGO: "bg-iw-success-bg text-iw-success border-iw-success/30",
   // 21/09/2026, pedido do Joaquim: os 3 graus de "não pago" (ver
@@ -547,7 +560,7 @@ export default function EditarMatriculaForm({
           com nova/NovaMatriculaForm.tsx: cards separados por seção (em vez
           de um card único), foto ao lado do card "Curso e Vínculo", e as
           mesmas caixas com destaque dourado ao focar. ── */}
-      <form action={action ?? atualizarMatriculaAction} className="space-y-6">
+      <form id="form-editar-matricula" action={action ?? atualizarMatriculaAction} className="space-y-6">
         <input type="hidden" name="matricula_id" value={matricula.id} />
         <input type="hidden" name="aluno_id" value={aluno.id} />
 
@@ -849,17 +862,16 @@ export default function EditarMatriculaForm({
           </div>
         </div>
 
-        <div className="flex justify-end pt-2">
-          <SubmitButton
-            label={selfService ? "Concluir cadastro" : "Salvar alterações"}
-            pendingLabel="Salvando..."
-          />
-        </div>
       </form>
 
-      {/* ── Pagamentos ── */}
+      {/* ── Layout (15/12/2026, pedido do Joaquim): 4 cartões do mesmo tamanho, 2 por linha:
+          Habilitar | Pagamentos  /  Cancelar | Transferir. "Salvar alterações" fica por último. ── */}
       {!selfService && (
-      <div className="bg-iw-surface rounded-2xl border border-iw-gold shadow-sm p-6 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+
+      {/* ── Pagamentos ── */}
+      <div className="relative order-2 min-h-[18.5rem]">
+      <div className="bg-iw-surface rounded-2xl border border-iw-gold shadow-sm p-6 space-y-4 lg:absolute lg:inset-0 lg:overflow-y-auto">
         <SectionHeader icon={Wallet} label="Pagamentos" />
 
         {!temMensalidadeLancada && (
@@ -1077,15 +1089,8 @@ export default function EditarMatriculaForm({
           </form>
         )}
       </div>
-      )}
+      </div>
 
-      {/* ── Layout dos 3 cartões (17/11/2026, pedido do Joaquim): coluna esquerda com
-          "Aluno habilitado" e "Cancelar matrícula" (mesma altura padrão, como se o primeiro já
-          estivesse preenchido); coluna direita com "Transferir aluno", que tem a altura da soma
-          dos dois e rola por dentro quando o histórico cresce — a tela não pula. ── */}
-      {!selfService && (
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-      <div className="flex flex-col gap-6">
       <HabilitarLegadoCard
         alunoId={aluno.id}
         ativo={aluno.status === "ATIVO"}
@@ -1097,12 +1102,11 @@ export default function EditarMatriculaForm({
           return c.includes("basico") ? "BASICO" : c.includes("medio") ? "MEDIO" : "";
         })()}
         emailAluno={aluno.email ?? null}
-        className="lg:flex-1 lg:min-h-[18.5rem]"
+        className="order-1 lg:min-h-[18.5rem]"
       />
 
       {/* ── Cancelar matrícula ── */}
-      {!selfService && (
-      <div className="bg-iw-surface rounded-2xl border border-iw-gold shadow-sm p-6 space-y-3 lg:flex-1 lg:min-h-[18.5rem]">
+      <div className="order-3 bg-iw-surface rounded-2xl border border-iw-gold shadow-sm p-6 space-y-3 lg:min-h-[18.5rem]">
         <SectionHeader icon={Ban} label="Cancelar matrícula" />
         <p className="text-xs text-iw-muted">
           Não apaga o cadastro nem o histórico — só marca a matrícula como cancelada (fica registrada, pra
@@ -1194,11 +1198,18 @@ export default function EditarMatriculaForm({
           </form>
         )}
       </div>
-      )}
+
+      <TransferirAlunoCard matriculaId={matricula.id} className="order-4" />
       </div>
-      <TransferirAlunoCard matriculaId={matricula.id} />
-      </div>
       )}
+
+      {/* Salvar alterações: por último (botão fora do <form>, ligado a ele pelo atributo form). */}
+      <div className="flex justify-end pt-2">
+        <SubmitButtonExterno
+          formId="form-editar-matricula"
+          label={selfService ? "Concluir cadastro" : "Salvar alterações"}
+        />
+      </div>
     </div>
   );
 }
