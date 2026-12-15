@@ -217,13 +217,24 @@ function SubmitButton({ label, pendingLabel }: { label: string; pendingLabel: st
 
 // Botão de salvar fora do <form> (15/12/2026: "Salvar alterações" por último na tela).
 function SubmitButtonExterno({ label, formId }: { label: string; formId: string }) {
+  // Sem useFormStatus (o botão está fora do <form>): marca "Salvando..." ao clicar, se o formulário
+  // estiver válido, e volta ao normal depois de alguns segundos (a ação redireciona ao terminar).
+  const [salvando, setSalvando] = useState(false);
+  function aoClicar() {
+    const f = document.getElementById(formId) as HTMLFormElement | null;
+    if (f && !f.checkValidity()) return; // o navegador mostra o campo inválido
+    setSalvando(true);
+    setTimeout(() => setSalvando(false), 10000);
+  }
   return (
     <button
       type="submit"
       form={formId}
-      className="inline-flex items-center gap-2 bg-[#E88D0C] hover:opacity-90 text-white font-bold px-6 py-3 rounded-xl text-sm transition-opacity border border-black"
+      onClick={aoClicar}
+      disabled={salvando}
+      className="inline-flex items-center gap-2 bg-[#E88D0C] hover:opacity-90 disabled:opacity-50 text-white font-bold px-6 py-3 rounded-xl text-sm transition-opacity border border-black"
     >
-      <Send className="w-4 h-4" /> {label}
+      {salvando ? (<><Loader2 className="w-4 h-4 animate-spin" /> Salvando...</>) : (<><Send className="w-4 h-4" /> {label}</>)}
     </button>
   );
 }

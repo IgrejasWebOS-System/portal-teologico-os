@@ -19,6 +19,7 @@ import { headers } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { checkIsProfessor } from "@/utils/professor";
+import { professorPodeNaMatricula } from "@/utils/professorLegado";
 import { traduzirErro } from "@/utils/mensagens-erro";
 import {
   MSG_AUTOATENDIMENTO,
@@ -124,11 +125,11 @@ export async function professorBaixarParcelaAction(formData: FormData) {
 
   const { data: matricula } = await admin
     .from("ead_matriculas")
-    .select("id, professor_id")
+    .select("id, professor_id, matricula, course_edition_id")
     .eq("id", conta!.origem_id)
     .single();
 
-  if (!matricula || matricula.professor_id !== professor.id) {
+  if (!matricula || !(await professorPodeNaMatricula(admin, professor, matricula))) {
     erro("Essa parcela não pertence a um aluno seu.", redirectTo);
   }
   // Segregação de funções (09/10/2026): professor(a) não mexe nas próprias
@@ -883,12 +884,19 @@ export async function professorReenviarLinkAlunoAction(formData: FormData) {
 
   const alunoId = formData.get("aluno_id") as string;
 
-  const { data: matricula } = await admin
+  const { data: matriculasDoAluno } = await admin
     .from("ead_matriculas")
-    .select("id")
-    .eq("aluno_id", alunoId)
-    .eq("professor_id", professor.id)
-    .maybeSingle();
+    .select("id, professor_id, matricula, course_edition_id")
+    .eq("aluno_id", alunoId);
+
+  // Posse normal OU matrícula legada (CETADP-LEG-*) de turma do núcleo do professor.
+  let matricula: { id: string } | null = null;
+  for (const m of matriculasDoAluno ?? []) {
+    if (await professorPodeNaMatricula(admin, professor, m)) {
+      matricula = { id: m.id };
+      break;
+    }
+  }
 
   if (!matricula) erro("Este aluno não pertence a você.", "/professor/alunos");
 
@@ -1327,13 +1335,19 @@ function erroEdicaoAluno(matriculaId: string, msg: string): never {
   redirect(`/professor/alunos/editar/${matriculaId}?error=` + encodeURIComponent(msg));
 }
 
-async function assertMatriculaDoProfessor(admin: ReturnType<typeof createAdminClient>, matriculaId: string, professorId: string) {
+async function assertMatriculaDoProfessor(
+  admin: ReturnType<typeof createAdminClient>,
+  matriculaId: string,
+  professor: { id: string; unit_id: string | null }
+) {
+  const professorId = professor.id;
   const { data: matricula } = await admin
     .from("ead_matriculas")
-    .select("id, aluno_id, professor_id, course_id, curso_nome_snapshot")
+    .select("id, aluno_id, professor_id, course_id, curso_nome_snapshot, matricula, course_edition_id")
     .eq("id", matriculaId)
     .maybeSingle();
-  if (!matricula || matricula.professor_id !== professorId) {
+  // Posse normal OU matrícula legada (CETADP-LEG-*) de turma do núcleo deste professor.
+  if (!matricula || !(await professorPodeNaMatricula(admin, professor, matricula))) {
     erro("Esse aluno não pertence a você.", "/professor/alunos");
   }
   // Segregação de funções (09/10/2026): professor(a) não edita, cancela nem
@@ -1354,7 +1368,7 @@ export async function professorAtualizarMatriculaAction(formData: FormData) {
   const matriculaId = (formData.get("matricula_id") as string) || "";
   const alunoId = (formData.get("aluno_id") as string) || "";
   if (!matriculaId || !alunoId) erro("Matrícula inválida.", "/professor/alunos");
-  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor.id);
+  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor);
   if (matricula.aluno_id !== alunoId) erroEdicaoAluno(matriculaId, "Matrícula inválida.");
 
   const nome_completo = (formData.get("nome_completo") as string)?.trim();
@@ -1472,10 +1486,10 @@ export async function professorCancelarParcelaAction(formData: FormData) {
 
   const { data: matricula } = await admin
     .from("ead_matriculas")
-    .select("id, professor_id")
+    .select("id, professor_id, matricula, course_edition_id")
     .eq("id", conta!.origem_id)
     .maybeSingle();
-  if (!matricula || matricula.professor_id !== professor.id) {
+  if (!matricula || !(await professorPodeNaMatricula(admin, professor, matricula))) {
     erro("Essa parcela não pertence a um aluno seu.", redirectTo);
   }
   // Segregação de funções (09/10/2026): professor(a) não mexe nas próprias
@@ -1527,10 +1541,10 @@ export async function professorReativarParcelaAction(formData: FormData) {
 
   const { data: matricula } = await admin
     .from("ead_matriculas")
-    .select("id, professor_id")
+    .select("id, professor_id, matricula, course_edition_id")
     .eq("id", conta!.origem_id)
     .maybeSingle();
-  if (!matricula || matricula.professor_id !== professor.id) {
+  if (!matricula || !(await professorPodeNaMatricula(admin, professor, matricula))) {
     erro("Essa parcela não pertence a um aluno seu.", redirectTo);
   }
   // Segregação de funções (09/10/2026): professor(a) não mexe nas próprias
@@ -1567,7 +1581,7 @@ export async function professorLancarPagamentoRetroativoAction(formData: FormDat
   const matriculaId = (formData.get("matricula_id") as string) || "";
   const alunoId = (formData.get("aluno_id") as string) || "";
   if (!matriculaId || !alunoId) erro("Matrícula inválida.", "/professor/alunos");
-  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor.id);
+  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor);
   if (matricula.aluno_id !== alunoId) erroEdicaoAluno(matriculaId, "Matrícula inválida.");
 
   const valorTotalCentavos = centavosValor((formData.get("valor_total") as string) || "");
@@ -1621,7 +1635,7 @@ export async function professorGerarParcelasMensalidadeAction(formData: FormData
   const matriculaId = (formData.get("matricula_id") as string) || "";
   const alunoId = (formData.get("aluno_id") as string) || "";
   if (!matriculaId || !alunoId) erro("Matrícula inválida.", "/professor/alunos");
-  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor.id);
+  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor);
   if (matricula.aluno_id !== alunoId) erroEdicaoAluno(matriculaId, "Matrícula inválida.");
 
   const { count: jaTemMensalidade } = await admin
@@ -1673,7 +1687,7 @@ export async function professorCancelarMatriculaAction(formData: FormData) {
 
   const matriculaId = (formData.get("matricula_id") as string) || "";
   if (!matriculaId) erro("Matrícula inválida.", "/professor/alunos");
-  const matriculaCancelada = await assertMatriculaDoProfessor(admin, matriculaId, professor.id);
+  const matriculaCancelada = await assertMatriculaDoProfessor(admin, matriculaId, professor);
 
   const { error } = await admin
     .from("ead_matriculas")
@@ -1701,7 +1715,7 @@ export async function professorEditarParcelaAction(formData: FormData) {
   const parcelaId = (formData.get("parcela_id") as string) || "";
   const volta = `/professor/alunos/financeiro/${matriculaId}`;
   if (!matriculaId || !alunoId || !parcelaId) erro("Dados incompletos.", "/professor/alunos");
-  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor.id);
+  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor);
   if (matricula.aluno_id !== alunoId) erro("Matrícula inválida.", volta);
 
   const r = await editarParcela(admin, {
@@ -1731,7 +1745,7 @@ export async function professorPausarMatriculaAction(formData: FormData) {
 
   const matriculaId = (formData.get("matricula_id") as string) || "";
   if (!matriculaId) erro("Matrícula inválida.", "/professor/alunos");
-  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor.id);
+  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor);
 
   const r = await pausarMatricula(admin, {
     matriculaId,
@@ -1754,7 +1768,7 @@ export async function professorReativarMatriculaAction(formData: FormData) {
 
   const matriculaId = (formData.get("matricula_id") as string) || "";
   if (!matriculaId) erro("Matrícula inválida.", "/professor/alunos");
-  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor.id);
+  const matricula = await assertMatriculaDoProfessor(admin, matriculaId, professor);
 
   const r = await reativarMatricula(admin, matriculaId);
   if (!r.ok) erroEdicaoAluno(matriculaId, r.mensagem);

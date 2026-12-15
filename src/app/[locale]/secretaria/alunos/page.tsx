@@ -73,7 +73,10 @@ export default async function AlunosSecretariaPage({
 
   // Detalhe (progresso, avaliações, parcelas) só das matrículas NOVAS: o
   // legado são milhares de registros e aparece como linha enxuta.
-  const novas = matriculas.filter((m) => !ehMatriculaLegado(m.matricula));
+  // 15/12/2026: aluno do legado já HABILITADO (ATIVO) conta como "novo" (tem parcelas e progresso).
+  const novas = matriculas.filter(
+    (m) => !ehMatriculaLegado(m.matricula) || alunoPorId.get(m.aluno_id)?.status === "ATIVO"
+  );
   const novasIds = novas.map((m) => m.id);
   const admin = createAdminClient();
 
@@ -141,7 +144,7 @@ export default async function AlunosSecretariaPage({
     const a = alunoPorId.get(m.aluno_id);
     if (!a) continue;
     alunosComMatricula.add(a.id);
-    const legado = ehMatriculaLegado(m.matricula);
+    const legado = ehMatriculaLegado(m.matricula) && a.status !== "ATIVO";
     const avs = avaliacoesPorMatricula.get(m.id) ?? [];
     const parcelasLista = parcelasPorMatricula.get(m.id) ?? [];
     linhas.push({
