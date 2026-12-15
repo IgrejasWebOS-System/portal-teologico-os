@@ -506,8 +506,9 @@ export default function ProfessorPainel({
                                 Financeiro
                               </Link>
                             </>
-                          ) : secretaria ? (
-                            // Legado: a ficha da matrícula tem o cartão "Habilitar aluno do legado".
+                          ) : (
+                            // Legado: a ficha da matrícula tem o cartão "Habilitar aluno do legado"
+                            // (professor e secretaria têm o mesmo poder).
                             <Link
                               href={l.matriculaId.startsWith("aluno-") ? hrefArea(l) : hrefEditar(l)}
                               onClick={(e) => e.stopPropagation()}
@@ -515,10 +516,6 @@ export default function ProfessorPainel({
                             >
                               <Pencil className="w-3.5 h-3.5" /> Abrir ficha
                             </Link>
-                          ) : (
-                            <span className="text-[11px] text-iw-muted">
-                              Consulta. Para matricular, use Matrícula com o CPF.
-                            </span>
                           )}
                         </div>
                       </td>

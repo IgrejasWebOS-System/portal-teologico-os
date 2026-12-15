@@ -61,7 +61,23 @@ export default async function EditarAlunoProfessorPage({ params, searchParams }:
   if (!matricula) notFound();
   // Posse: só edita aluno vinculado a este professor — mesma régua de
   // todas as outras ações da Área do Professor.
-  if (matricula.professor_id !== professor.id) {
+  // Exceção (15/12/2026, pedido do Joaquim): matrícula do sistema antigo (CETADP-LEG-*) de turma
+  // do núcleo deste professor — para ele habilitar o aluno, igual à secretaria.
+  let legadoDoNucleo = false;
+  if (
+    matricula.professor_id !== professor.id &&
+    professor.unit_id &&
+    String(matricula.matricula ?? "").startsWith("CETADP-LEG-") &&
+    matricula.course_edition_id
+  ) {
+    const { data: edicao } = await admin
+      .from("course_editions")
+      .select("unit_id")
+      .eq("id", matricula.course_edition_id)
+      .maybeSingle();
+    legadoDoNucleo = edicao?.unit_id === professor.unit_id;
+  }
+  if (matricula.professor_id !== professor.id && !legadoDoNucleo) {
     redirect("/professor/alunos?error=" + encodeURIComponent("Esse aluno não pertence a você."));
   }
 
