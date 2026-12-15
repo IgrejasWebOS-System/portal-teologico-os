@@ -153,9 +153,9 @@ export default function HabilitarLegadoCard({
         </label>
       </div>
       {emailDeMentira && (
-        <p className="text-xs font-semibold text-iw-warning">
-          O e-mail deste aluno ainda é o provisório do legado ({emailAluno}). Corrija o e-mail na ficha e salve antes
-          de habilitar, senão o convite de acesso não chega.
+        <p className="text-xs font-semibold uppercase text-black">
+          O e-mail deste aluno ainda é o provisório do legado (<strong className="font-black">{emailAluno}</strong>).
+          Corrija o e-mail na ficha e salve antes de habilitar, senão o convite de acesso não chega.
         </p>
       )}
       <button
